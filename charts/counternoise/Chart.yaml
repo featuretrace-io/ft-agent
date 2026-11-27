@@ -1,0 +1,12 @@
+apiVersion: v2
+name: counternoise
+description: The OpenTelemetry agent for traces and logs, with tail-based filtering. Collects instrumentation, keeps errors, slow requests and the attributes you name, and exports them to the vendor backend.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - observability
+  - opentelemetry
+  - tail-sampling
+  - logs
+  - traces

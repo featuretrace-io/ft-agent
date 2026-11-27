@@ -1,0 +1,221 @@
+package counternoise
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Config is the whole counterNoise configuration: where records come from,
+// how long a trace is held, the policy, and where kept records go.
+type Config struct {
+	// Listen is the OTLP/HTTP source. It also serves /stats, /metrics and
+	// /health.
+	Listen string `yaml:"listen"`
+	// GRPCListen is the OTLP/gRPC source. "off" turns it off.
+	GRPCListen string `yaml:"grpc_listen"`
+	// Docker and Kubernetes are the container log sources.
+	Docker     DockerConfig     `yaml:"docker"`
+	Kubernetes KubernetesConfig `yaml:"kubernetes"`
+
+	// Upstream is the OTLP/HTTP destination: Datadog, New Relic, Grafana
+	// Cloud, or any other OTLP receiver. Headers are sent with every export.
+	Upstream string            `yaml:"upstream"`
+	Headers  map[string]string `yaml:"headers"`
+	// FeatureTrace is the FeatureTrace ingest destination.
+	FeatureTrace FeatureTraceConfig `yaml:"featuretrace"`
+	// ExportQueueMB bounds, per destination, the batches waiting to be sent
+	// while that destination is slow or down.
+	ExportQueueMB int `yaml:"export_queue_mb"`
+
+	// DecisionWait is how long a trace with no finish mark is held.
+	DecisionWait time.Duration `yaml:"decision_wait"`
+	// FinishGrace is how long a trace must be quiet after its finish mark
+	// before it is decided, so the last lines of other services arrive.
+	FinishGrace time.Duration `yaml:"finish_grace"`
+	MaxTraces   int           `yaml:"max_traces"`
+	// DryRun exports everything, stamps what would have been dropped, and
+	// counts it in /stats. Nothing is lost while a policy is being tried.
+	DryRun bool `yaml:"dry_run"`
+
+	Policy Policy `yaml:",inline"`
+}
+
+// DockerConfig controls the container log source. Only containers labelled
+// counternoise.enabled=true (or feature-trace.enabled=true) are tailed.
+type DockerConfig struct {
+	Enabled      bool          `yaml:"enabled"`
+	LogRoot      string        `yaml:"log_root"`
+	ScanInterval time.Duration `yaml:"scan_interval"`
+}
+
+// KubernetesConfig controls the pod log source. counterNoise runs as a
+// DaemonSet and reads the node's /var/log/pods.
+type KubernetesConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Select is "annotated" (only pods annotated counternoise.enabled=true)
+	// or "all" (every pod, except those annotated counternoise.enabled=false).
+	Select string `yaml:"select"`
+	// Namespaces, when set, limits the source to these namespaces.
+	Namespaces []string `yaml:"namespaces"`
+	// ExcludeNamespaces are never tailed.
+	ExcludeNamespaces []string      `yaml:"exclude_namespaces"`
+	LogRoot           string        `yaml:"log_root"`
+	ScanInterval      time.Duration `yaml:"scan_interval"`
+}
+
+// FeatureTraceConfig is the gRPC ingest API of a FeatureTrace backend.
+// An empty endpoint turns the destination off.
+type FeatureTraceConfig struct {
+	Endpoint string        `yaml:"endpoint"`
+	Timeout  time.Duration `yaml:"timeout"`
+}
+
+const (
+	defaultListen       = ":4318"
+	defaultGRPCListen   = ":4317"
+	defaultExportQueue  = 64
+	defaultDecisionWait = 10 * time.Second
+	defaultFinishGrace  = time.Second
+	defaultMaxTraces    = 10_000
+)
+
+// DefaultConfig is the safe policy: keep errors, keep slow traces, sample the rest.
+func DefaultConfig() Config {
+	cfg := Config{Policy: DefaultPolicy()}
+	cfg.applyDefaults()
+	return cfg
+}
+
+func (cfg *Config) applyDefaults() {
+	if cfg.Listen == "" {
+		cfg.Listen = defaultListen
+	}
+	if cfg.GRPCListen == "" {
+		cfg.GRPCListen = defaultGRPCListen
+	}
+	if cfg.ExportQueueMB <= 0 {
+		cfg.ExportQueueMB = defaultExportQueue
+	}
+	if cfg.Kubernetes.Select == "" {
+		cfg.Kubernetes.Select = "annotated"
+	}
+	if cfg.DecisionWait <= 0 {
+		cfg.DecisionWait = defaultDecisionWait
+	}
+	if cfg.FinishGrace <= 0 {
+		cfg.FinishGrace = defaultFinishGrace
+	}
+	if cfg.MaxTraces <= 0 {
+		cfg.MaxTraces = defaultMaxTraces
+	}
+	if cfg.FeatureTrace.Timeout <= 0 {
+		cfg.FeatureTrace.Timeout = 5 * time.Second
+	}
+}
+
+// Load reads YAML from path, COUNTERNOISE_CONFIG, or ./counternoise.yaml.
+// A missing file returns DefaultConfig. Environment variables override the
+// file, so a container can be configured without mounting one:
+//
+//	COUNTERNOISE_LISTEN        OTLP/HTTP listen address
+//	COUNTERNOISE_GRPC_LISTEN   OTLP/gRPC listen address, or off
+//	COUNTERNOISE_UPSTREAM      OTLP destination
+//	COUNTERNOISE_HEADERS       name=value,name=value sent to the upstream
+//	COUNTERNOISE_FEATURETRACE  FeatureTrace ingest host:port
+//	COUNTERNOISE_DOCKER        true to tail labelled containers
+//	COUNTERNOISE_KUBERNETES    true to tail pod logs on this node
+//	COUNTERNOISE_DRY_RUN       true to export everything and only count
+func Load(path string) (Config, error) {
+	cfg := DefaultConfig()
+	if path == "" {
+		path = os.Getenv("COUNTERNOISE_CONFIG")
+	}
+	if path == "" {
+		path = "counternoise.yaml"
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return Config{}, fmt.Errorf("read config %s: %w", path, err)
+		}
+	} else if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
+	}
+
+	cfg.applyDefaults()
+	if len(cfg.Policy.Rules) == 0 && !policyKeyPresent(data) {
+		cfg.Policy = DefaultPolicy()
+	}
+	if s := cfg.Kubernetes.Select; s != "annotated" && s != "all" {
+		return Config{}, fmt.Errorf("kubernetes.select: %q is not annotated or all", s)
+	}
+
+	if v := os.Getenv("COUNTERNOISE_LISTEN"); v != "" {
+		cfg.Listen = v
+	}
+	if v := os.Getenv("COUNTERNOISE_GRPC_LISTEN"); v != "" {
+		cfg.GRPCListen = v
+	}
+	if v := os.Getenv("COUNTERNOISE_UPSTREAM"); v != "" {
+		cfg.Upstream = v
+	}
+	if v := os.Getenv("COUNTERNOISE_FEATURETRACE"); v != "" {
+		cfg.FeatureTrace.Endpoint = v
+	}
+	if v := os.Getenv("COUNTERNOISE_HEADERS"); v != "" {
+		if cfg.Headers == nil {
+			cfg.Headers = map[string]string{}
+		}
+		for _, pair := range strings.Split(v, ",") {
+			name, value, ok := strings.Cut(pair, "=")
+			if !ok || strings.TrimSpace(name) == "" {
+				return Config{}, fmt.Errorf("COUNTERNOISE_HEADERS: %q is not name=value", pair)
+			}
+			cfg.Headers[strings.TrimSpace(name)] = strings.TrimSpace(value)
+		}
+	}
+	if err := envBool("COUNTERNOISE_DOCKER", &cfg.Docker.Enabled); err != nil {
+		return Config{}, err
+	}
+	if err := envBool("COUNTERNOISE_KUBERNETES", &cfg.Kubernetes.Enabled); err != nil {
+		return Config{}, err
+	}
+	if err := envBool("COUNTERNOISE_DRY_RUN", &cfg.DryRun); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func envBool(name string, dst *bool) error {
+	v := os.Getenv(name)
+	if v == "" {
+		return nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return fmt.Errorf("%s: %q is not true or false", name, v)
+	}
+	*dst = b
+	return nil
+}
+
+// policyKeyPresent reports whether the file explicitly set policies, including
+// an empty list. An empty list drops everything that is not matched, which is
+// different from omitting the key.
+func policyKeyPresent(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	var raw map[string]any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return false
+	}
+	_, ok := raw["policies"]
+	return ok
+}

@@ -1,0 +1,22 @@
+# Container logs, with no SDK: tail the containers you label and export what
+# matters to Datadog. Label a container to opt it in:
+#
+#   labels:
+#     - counternoise.enabled=true
+
+docker:
+  enabled: true
+
+upstream: "https://otlp.datadoghq.com"
+headers:
+  dd-api-key: "YOUR_DD_API_KEY"
+
+policies:
+  - name: errors
+    type: error
+  - name: slow
+    type: latency
+    threshold: 1s
+  - name: rest
+    type: sample
+    rate: 0.05

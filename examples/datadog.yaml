@@ -1,0 +1,17 @@
+# counterNoise collects OTLP and exports what it keeps to Datadog.
+
+listen: ":4318"
+upstream: "https://otlp.datadoghq.com"
+headers:
+  dd-api-key: "YOUR_DD_API_KEY"
+decision_wait: 10s
+
+policies:
+  - name: errors
+    type: error
+  - name: slow
+    type: latency
+    threshold: 500ms
+  - name: rest
+    type: sample
+    rate: 0.05
