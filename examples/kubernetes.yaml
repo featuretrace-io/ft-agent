@@ -1,0 +1,27 @@
+# counterNoise as a DaemonSet: pod logs of the node in, a vendor out.
+# The Helm chart in charts/counternoise writes this file for you.
+#
+# Opt a pod in with an annotation on its template:
+#
+#   metadata:
+#     annotations:
+#       counternoise.enabled: "true"
+
+kubernetes:
+  enabled: true
+  select: annotated          # or "all", then opt out with counternoise.enabled: "false"
+  exclude_namespaces: [kube-system]
+
+upstream: "https://otlp.datadoghq.com"
+headers:
+  dd-api-key: "YOUR_DD_API_KEY"
+
+policies:
+  - name: errors
+    type: error
+  - name: slow
+    type: latency
+    threshold: 1s
+  - name: rest
+    type: sample
+    rate: 0.05

@@ -1,0 +1,23 @@
+# counterNoise as the FeatureTrace agent: container logs in, FeatureTrace out.
+#
+# Services written with the FeatureTrace SDKs mark each request finished, so
+# most traces are decided about a second after the response, not after
+# decision_wait.
+
+docker:
+  enabled: true
+
+featuretrace:
+  endpoint: "localhost:50051"
+
+decision_wait: 30s
+
+policies:
+  - name: errors
+    type: error
+  - name: slow
+    type: latency
+    threshold: 1s
+  - name: rest
+    type: sample
+    rate: 0.05

@@ -1,0 +1,124 @@
+# counterNoise Helm values.
+#
+# The smallest useful install: pod logs of every node in, one vendor out.
+#
+#   kubectl create secret generic counternoise \
+#     --from-literal=headers='dd-api-key=YOUR_KEY'
+#
+#   helm install counternoise ./charts/counternoise \
+#     --set image.repository=ghcr.io/<owner>/counternoise \
+#     --set upstream=https://otlp.datadoghq.com \
+#     --set headersSecret=counternoise
+
+image:
+  # Required. The release workflow publishes to ghcr.io/<owner>/<repo>.
+  repository: ""
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# DaemonSet: one counterNoise per node. It tails that node's pod logs, and
+#   apps send OTLP to the instance on their own node.
+# Deployment: one counterNoise for the cluster, OTLP only. Use it when a
+#   trace crosses nodes and must be judged whole. See README.md.
+kind: DaemonSet
+
+# ── Destinations ─────────────────────────────────────────────────────
+
+# OTLP/HTTP origin of the backend, without /v1/traces.
+#   Datadog        https://otlp.datadoghq.com
+#   New Relic      https://otlp.nr-data.net
+#   Grafana Cloud  https://otlp-gateway-<region>.grafana.net/otlp
+upstream: ""
+
+# Name of an existing Secret whose key "headers" holds the upstream headers
+# as name=value,name=value (for example dd-api-key=...). Keeps the key out
+# of the values file and out of the ConfigMap.
+headersSecret: ""
+
+# Headers that are not secret. They are written to the ConfigMap.
+headers: {}
+
+featuretrace:
+  # host:port of a FeatureTrace ingest API. Empty turns it off.
+  endpoint: ""
+
+# ── Sources ──────────────────────────────────────────────────────────
+
+# Pod logs. DaemonSet only.
+kubernetes:
+  enabled: true
+  # annotated: only pods annotated counternoise.enabled="true"
+  # all:       every pod, except those annotated counternoise.enabled="false"
+  select: annotated
+  # Only these namespaces, when set.
+  namespaces: []
+  excludeNamespaces:
+    - kube-system
+  # Where the kubelet keeps pod logs on the node.
+  logPath: /var/log/pods
+
+# OTLP in. Apps send to counternoise.<namespace>:4317 (gRPC) or :4318 (HTTP).
+service:
+  enabled: true
+  grpcPort: 4317
+  httpPort: 4318
+
+# ── Decision ─────────────────────────────────────────────────────────
+
+# true: everything is still exported, would-be drops are stamped
+# counternoise.reason=drop and counted. Start here.
+dryRun: false
+
+decisionWait: 10s
+finishGrace: 1s
+maxTraces: 10000
+exportQueueMb: 64
+
+# Tried in order. The first match is kept. What matches nothing is dropped.
+policies:
+  - name: errors
+    type: error
+  - name: slow
+    type: latency
+    threshold: 1s
+  - name: rest
+    type: sample
+    rate: 0.05
+
+# ── Pod ──────────────────────────────────────────────────────────────
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Adds prometheus.io/scrape annotations for GET /metrics on the HTTP port.
+metrics:
+  scrapeAnnotations: true
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+affinity: {}
+# A DaemonSet that should also run on tainted nodes needs tolerations.
+tolerations: []
+priorityClassName: ""
+
+# On nodes where /var/log/pods holds symlinks (the Docker runtime), mount
+# their target as well, for example /var/lib/docker/containers.
+extraVolumes: []
+extraVolumeMounts: []
+extraEnv: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+rbac:
+  # Lets the DaemonSet list pods, to read their annotations and labels.
+  create: true

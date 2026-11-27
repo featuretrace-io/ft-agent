@@ -1,0 +1,23 @@
+# counterNoise collects OTLP and exports what it keeps to a Grafana Cloud OTLP gateway.
+# Tempo and Loki both receive from that gateway. The region host is on the
+# Grafana Cloud stack page, under OpenTelemetry.
+
+listen: ":4318"
+upstream: "https://otlp-gateway-prod-us-east-0.grafana.net/otlp"
+headers:
+  Authorization: "Basic YOUR_BASE64_INSTANCE_ID_AND_TOKEN"
+decision_wait: 10s
+
+policies:
+  - name: errors
+    type: error
+  - name: slow
+    type: latency
+    threshold: 1s
+  - name: checkout
+    type: attribute
+    key: feature
+    values: ["checkout"]
+  - name: rest
+    type: sample
+    rate: 0.05

@@ -1,0 +1,21 @@
+# First week: change nothing, measure the cut.
+#
+# Everything is still exported. Records the policy would drop carry
+# counternoise.reason=drop, and GET /stats shows kept against dropped.
+# When the numbers look right, delete dry_run.
+
+dry_run: true
+
+upstream: "https://otlp.datadoghq.com"
+headers:
+  dd-api-key: "YOUR_DD_API_KEY"
+
+policies:
+  - name: errors
+    type: error
+  - name: slow
+    type: latency
+    threshold: 1s
+  - name: rest
+    type: sample
+    rate: 0.05

@@ -1,0 +1,23 @@
+{{- if .Values.service.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "counternoise.fullname" . }}
+  labels:
+    {{- include "counternoise.labels" . | nindent 4 }}
+spec:
+  {{- if eq (include "counternoise.kind" .) "DaemonSet" }}
+  # An app reaches the counterNoise on its own node, so everything one node
+  # produces for a trace is judged together.
+  internalTrafficPolicy: Local
+  {{- end }}
+  selector:
+    {{- include "counternoise.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: otlp-grpc
+      port: {{ .Values.service.grpcPort }}
+      targetPort: otlp-grpc
+    - name: otlp-http
+      port: {{ .Values.service.httpPort }}
+      targetPort: otlp-http
+{{- end }}

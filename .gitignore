@@ -1,0 +1,6 @@
+# Built binary
+/counternoise
+
+# Local config with real keys
+/counternoise.yaml
+*.local.yaml

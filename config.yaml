@@ -1,0 +1,74 @@
+# counterNoise. One process, several sources, two destinations.
+#
+#   sources        OTLP over HTTP and gRPC (on), Docker container logs and
+#                  Kubernetes pod logs (opt in)
+#   destinations   any OTLP backend (upstream), FeatureTrace (featuretrace)
+#
+# Environment variables override this file: COUNTERNOISE_UPSTREAM,
+# COUNTERNOISE_HEADERS, COUNTERNOISE_FEATURETRACE, COUNTERNOISE_DOCKER,
+# COUNTERNOISE_KUBERNETES, COUNTERNOISE_DRY_RUN, COUNTERNOISE_LISTEN,
+# COUNTERNOISE_GRPC_LISTEN.
+
+# ── Sources ──────────────────────────────────────────────────────────
+
+# OTLP/HTTP: POST /v1/traces and /v1/logs. Also serves /stats, /metrics
+# (Prometheus) and /health.
+listen: ":4318"
+
+# OTLP/gRPC, for SDKs that export over gRPC. "off" turns it off.
+grpc_listen: ":4317"
+
+# Logs of containers labelled counternoise.enabled=true. Needs
+# /var/lib/docker/containers mounted read-only.
+docker:
+  enabled: false
+  # scan_interval: 5s
+  # log_root: /var/lib/docker/containers
+
+# Pod logs of this node, when running as a Kubernetes DaemonSet. Needs
+# /var/log/pods mounted read-only and permission to list pods.
+kubernetes:
+  enabled: false
+  # annotated: only pods annotated counternoise.enabled="true"
+  # all:       every pod, except those annotated counternoise.enabled="false"
+  select: annotated
+  # namespaces: []                    # only these, when set
+  # exclude_namespaces: [kube-system]
+
+# ── Destinations ─────────────────────────────────────────────────────
+
+#   Datadog:        https://otlp.datadoghq.com          header dd-api-key
+#   New Relic:      https://otlp.nr-data.net            header api-key
+#   Grafana Cloud:  https://otlp-gateway-<region>.grafana.net/otlp
+#                   header Authorization: Basic <instance:token>
+upstream: ""
+# headers:
+#   dd-api-key: "..."
+
+# FeatureTrace ingest API, host:port. Kept logs are stored there.
+# featuretrace:
+#   endpoint: "localhost:50051"
+
+# Memory, per destination, for batches waiting on a slow or unreachable
+# destination. Past it the oldest waiting batch is given up.
+export_queue_mb: 64
+
+# ── Decision ─────────────────────────────────────────────────────────
+
+# true: export everything, stamp what would be dropped, count it in /stats.
+dry_run: false
+
+decision_wait: 10s   # how long a trace with no finish mark is held
+finish_grace: 1s     # quiet time after a finish mark before deciding
+max_traces: 10000
+
+# Tried in order. The first match is kept. The sample rule is the remainder.
+policies:
+  - name: errors
+    type: error
+  - name: slow
+    type: latency
+    threshold: 1s
+  - name: rest
+    type: sample
+    rate: 0.05

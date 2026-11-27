@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "counternoise.fullname" . }}
+  labels:
+    {{- include "counternoise.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    listen: ":{{ .Values.service.httpPort }}"
+    grpc_listen: ":{{ .Values.service.grpcPort }}"
+
+    kubernetes:
+      enabled: {{ if include "counternoise.podLogs" . }}true{{ else }}false{{ end }}
+      select: {{ .Values.kubernetes.select | quote }}
+      {{- with .Values.kubernetes.namespaces }}
+      namespaces:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.kubernetes.excludeNamespaces }}
+      exclude_namespaces:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+    upstream: {{ .Values.upstream | quote }}
+    {{- with .Values.headers }}
+    headers:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    featuretrace:
+      endpoint: {{ .Values.featuretrace.endpoint | quote }}
+
+    dry_run: {{ .Values.dryRun }}
+    decision_wait: {{ .Values.decisionWait }}
+    finish_grace: {{ .Values.finishGrace }}
+    max_traces: {{ .Values.maxTraces }}
+    export_queue_mb: {{ .Values.exportQueueMb }}
+
+    policies:
+      {{- toYaml .Values.policies | nindent 6 }}
