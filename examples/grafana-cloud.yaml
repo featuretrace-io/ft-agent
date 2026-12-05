@@ -1,4 +1,4 @@
-# counterNoise collects OTLP and exports what it keeps to a Grafana Cloud OTLP gateway.
+# FeatureTrace Agent collects OTLP and exports what it keeps to a Grafana Cloud OTLP gateway.
 # Tempo and Loki both receive from that gateway. The region host is on the
 # Grafana Cloud stack page, under OpenTelemetry.
 

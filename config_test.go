@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"os"
@@ -43,11 +43,11 @@ func TestEveryExampleLoads(t *testing.T) {
 }
 
 func TestEnvironmentOverridesTheFile(t *testing.T) {
-	t.Setenv("COUNTERNOISE_UPSTREAM", "https://otlp.example.com")
-	t.Setenv("COUNTERNOISE_HEADERS", "dd-api-key=abc, x-team = payments")
-	t.Setenv("COUNTERNOISE_FEATURETRACE", "ingest:50051")
-	t.Setenv("COUNTERNOISE_DOCKER", "true")
-	t.Setenv("COUNTERNOISE_DRY_RUN", "true")
+	t.Setenv("FEATURETRACE_AGENT_UPSTREAM", "https://otlp.example.com")
+	t.Setenv("FEATURETRACE_AGENT_HEADERS", "dd-api-key=abc, x-team = payments")
+	t.Setenv("FEATURETRACE_AGENT_ENDPOINT", "ingest:50051")
+	t.Setenv("FEATURETRACE_AGENT_DOCKER", "true")
+	t.Setenv("FEATURETRACE_AGENT_DRY_RUN", "true")
 
 	cfg, err := Load("config.yaml")
 	if err != nil {
@@ -63,14 +63,14 @@ func TestEnvironmentOverridesTheFile(t *testing.T) {
 		t.Fatalf("switches %+v", cfg)
 	}
 
-	t.Setenv("COUNTERNOISE_DRY_RUN", "maybe")
+	t.Setenv("FEATURETRACE_AGENT_DRY_RUN", "maybe")
 	if _, err := Load("config.yaml"); err == nil {
 		t.Fatal("a dry-run value that is not a boolean must be an error, not a silent false")
 	}
 }
 
 func TestKubernetesSelectIsValidated(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "counternoise.yaml")
+	path := filepath.Join(t.TempDir(), "featuretrace-agent.yaml")
 	write := func(body string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {

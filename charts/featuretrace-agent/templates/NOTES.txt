@@ -1,4 +1,4 @@
-counterNoise is running as a {{ include "counternoise.kind" . }}.
+FeatureTrace Agent is running as a {{ include "featuretrace-agent.kind" . }}.
 
 {{- if not (or .Values.upstream .Values.featuretrace.endpoint) }}
 
@@ -8,30 +8,30 @@ and counted. Set `upstream` (and `headersSecret`) or `featuretrace.endpoint`.
 {{- if .Values.dryRun }}
 
 Dry run is on: everything is still exported. Records the policy would drop
-carry counternoise.reason=drop.
+carry featuretrace.reason=drop.
 {{- end }}
 
 See what it keeps and what it drops:
 
-  kubectl -n {{ .Release.Namespace }} port-forward {{ if .Values.service.enabled }}svc{{ else if eq (include "counternoise.kind" .) "DaemonSet" }}ds{{ else }}deploy{{ end }}/{{ include "counternoise.fullname" . }} {{ .Values.service.httpPort }}
+  kubectl -n {{ .Release.Namespace }} port-forward {{ if .Values.service.enabled }}svc{{ else if eq (include "featuretrace-agent.kind" .) "DaemonSet" }}ds{{ else }}deploy{{ end }}/{{ include "featuretrace-agent.fullname" . }} {{ .Values.service.httpPort }}
   curl -s localhost:{{ .Values.service.httpPort }}/stats
-{{- if include "counternoise.podLogs" . }}
+{{- if include "featuretrace-agent.podLogs" . }}
 {{- if eq .Values.kubernetes.select "annotated" }}
 
 Pod logs are read only from pods that opt in. Add this to a pod template:
 
   metadata:
     annotations:
-      counternoise.enabled: "true"
+      featuretrace.io/enabled: "true"
 {{- else }}
 
 Pod logs are read from every pod, except in {{ join ", " .Values.kubernetes.excludeNamespaces }}.
-Opt a pod out with the annotation counternoise.enabled: "false".
+Opt a pod out with the annotation featuretrace.io/enabled: "false".
 {{- end }}
 {{- end }}
 {{- if .Values.service.enabled }}
 
 Send OTLP from your apps:
 
-  OTEL_EXPORTER_OTLP_ENDPOINT=http://{{ include "counternoise.fullname" . }}.{{ .Release.Namespace }}:{{ .Values.service.grpcPort }}
+  OTEL_EXPORTER_OTLP_ENDPOINT=http://{{ include "featuretrace-agent.fullname" . }}.{{ .Release.Namespace }}:{{ .Values.service.grpcPort }}
 {{- end }}

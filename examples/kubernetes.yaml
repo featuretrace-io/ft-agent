@@ -1,20 +1,19 @@
-# counterNoise as a DaemonSet: pod logs of the node in, a vendor out.
-# The Helm chart in charts/counternoise writes this file for you.
+# FeatureTrace Agent as a DaemonSet: pod logs of the node in, FeatureTrace out.
+# The Helm chart in charts/featuretrace-agent writes this file for you.
 #
 # Opt a pod in with an annotation on its template:
 #
 #   metadata:
 #     annotations:
-#       counternoise.enabled: "true"
+#       featuretrace.io/enabled: "true"
 
 kubernetes:
   enabled: true
-  select: annotated          # or "all", then opt out with counternoise.enabled: "false"
+  select: annotated          # or "all", then opt out with featuretrace.io/enabled: "false"
   exclude_namespaces: [kube-system]
 
-upstream: "https://otlp.datadoghq.com"
-headers:
-  dd-api-key: "YOUR_DD_API_KEY"
+featuretrace:
+  endpoint: "featuretrace-ingest:50051"
 
 policies:
   - name: errors

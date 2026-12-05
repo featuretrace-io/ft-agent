@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"fmt"
@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config is the whole counterNoise configuration: where records come from,
+// Config is the whole FeatureTrace Agent configuration: where records come from,
 // how long a trace is held, the policy, and where kept records go.
 type Config struct {
 	// Listen is the OTLP/HTTP source. It also serves /stats, /metrics and
@@ -22,11 +22,11 @@ type Config struct {
 	Docker     DockerConfig     `yaml:"docker"`
 	Kubernetes KubernetesConfig `yaml:"kubernetes"`
 
-	// Upstream is the OTLP/HTTP destination: Datadog, New Relic, Grafana
-	// Cloud, or any other OTLP receiver. Headers are sent with every export.
+	// Upstream is an optional OTLP/HTTP comparison sidecar. Headers are sent
+	// with every export. The destination of the agent is FeatureTrace.
 	Upstream string            `yaml:"upstream"`
 	Headers  map[string]string `yaml:"headers"`
-	// FeatureTrace is the FeatureTrace ingest destination.
+	// FeatureTrace is the ingest API of the FeatureTrace platform.
 	FeatureTrace FeatureTraceConfig `yaml:"featuretrace"`
 	// ExportQueueMB bounds, per destination, the batches waiting to be sent
 	// while that destination is slow or down.
@@ -46,19 +46,19 @@ type Config struct {
 }
 
 // DockerConfig controls the container log source. Only containers labelled
-// counternoise.enabled=true (or feature-trace.enabled=true) are tailed.
+// featuretrace.io/enabled=true (or feature-trace.enabled=true) are tailed.
 type DockerConfig struct {
 	Enabled      bool          `yaml:"enabled"`
 	LogRoot      string        `yaml:"log_root"`
 	ScanInterval time.Duration `yaml:"scan_interval"`
 }
 
-// KubernetesConfig controls the pod log source. counterNoise runs as a
+// KubernetesConfig controls the pod log source. FeatureTrace Agent runs as a
 // DaemonSet and reads the node's /var/log/pods.
 type KubernetesConfig struct {
 	Enabled bool `yaml:"enabled"`
-	// Select is "annotated" (only pods annotated counternoise.enabled=true)
-	// or "all" (every pod, except those annotated counternoise.enabled=false).
+	// Select is "annotated" (only pods annotated featuretrace.io/enabled=true)
+	// or "all" (every pod, except those annotated featuretrace.io/enabled=false).
 	Select string `yaml:"select"`
 	// Namespaces, when set, limits the source to these namespaces.
 	Namespaces []string `yaml:"namespaces"`
@@ -118,25 +118,25 @@ func (cfg *Config) applyDefaults() {
 	}
 }
 
-// Load reads YAML from path, COUNTERNOISE_CONFIG, or ./counternoise.yaml.
+// Load reads YAML from path, FEATURETRACE_AGENT_CONFIG, or ./featuretrace-agent.yaml.
 // A missing file returns DefaultConfig. Environment variables override the
 // file, so a container can be configured without mounting one:
 //
-//	COUNTERNOISE_LISTEN        OTLP/HTTP listen address
-//	COUNTERNOISE_GRPC_LISTEN   OTLP/gRPC listen address, or off
-//	COUNTERNOISE_UPSTREAM      OTLP destination
-//	COUNTERNOISE_HEADERS       name=value,name=value sent to the upstream
-//	COUNTERNOISE_FEATURETRACE  FeatureTrace ingest host:port
-//	COUNTERNOISE_DOCKER        true to tail labelled containers
-//	COUNTERNOISE_KUBERNETES    true to tail pod logs on this node
-//	COUNTERNOISE_DRY_RUN       true to export everything and only count
+//	FEATURETRACE_AGENT_LISTEN        OTLP/HTTP listen address
+//	FEATURETRACE_AGENT_GRPC_LISTEN   OTLP/gRPC listen address, or off
+//	FEATURETRACE_AGENT_UPSTREAM      OTLP destination
+//	FEATURETRACE_AGENT_HEADERS       name=value,name=value sent to the upstream
+//	FEATURETRACE_AGENT_ENDPOINT  FeatureTrace ingest host:port
+//	FEATURETRACE_AGENT_DOCKER        true to tail labelled containers
+//	FEATURETRACE_AGENT_KUBERNETES    true to tail pod logs on this node
+//	FEATURETRACE_AGENT_DRY_RUN       true to export everything and only count
 func Load(path string) (Config, error) {
 	cfg := DefaultConfig()
 	if path == "" {
-		path = os.Getenv("COUNTERNOISE_CONFIG")
+		path = os.Getenv("FEATURETRACE_AGENT_CONFIG")
 	}
 	if path == "" {
-		path = "counternoise.yaml"
+		path = "featuretrace-agent.yaml"
 	}
 
 	data, err := os.ReadFile(path)
@@ -156,37 +156,37 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("kubernetes.select: %q is not annotated or all", s)
 	}
 
-	if v := os.Getenv("COUNTERNOISE_LISTEN"); v != "" {
+	if v := os.Getenv("FEATURETRACE_AGENT_LISTEN"); v != "" {
 		cfg.Listen = v
 	}
-	if v := os.Getenv("COUNTERNOISE_GRPC_LISTEN"); v != "" {
+	if v := os.Getenv("FEATURETRACE_AGENT_GRPC_LISTEN"); v != "" {
 		cfg.GRPCListen = v
 	}
-	if v := os.Getenv("COUNTERNOISE_UPSTREAM"); v != "" {
+	if v := os.Getenv("FEATURETRACE_AGENT_UPSTREAM"); v != "" {
 		cfg.Upstream = v
 	}
-	if v := os.Getenv("COUNTERNOISE_FEATURETRACE"); v != "" {
+	if v := os.Getenv("FEATURETRACE_AGENT_ENDPOINT"); v != "" {
 		cfg.FeatureTrace.Endpoint = v
 	}
-	if v := os.Getenv("COUNTERNOISE_HEADERS"); v != "" {
+	if v := os.Getenv("FEATURETRACE_AGENT_HEADERS"); v != "" {
 		if cfg.Headers == nil {
 			cfg.Headers = map[string]string{}
 		}
 		for _, pair := range strings.Split(v, ",") {
 			name, value, ok := strings.Cut(pair, "=")
 			if !ok || strings.TrimSpace(name) == "" {
-				return Config{}, fmt.Errorf("COUNTERNOISE_HEADERS: %q is not name=value", pair)
+				return Config{}, fmt.Errorf("FEATURETRACE_AGENT_HEADERS: %q is not name=value", pair)
 			}
 			cfg.Headers[strings.TrimSpace(name)] = strings.TrimSpace(value)
 		}
 	}
-	if err := envBool("COUNTERNOISE_DOCKER", &cfg.Docker.Enabled); err != nil {
+	if err := envBool("FEATURETRACE_AGENT_DOCKER", &cfg.Docker.Enabled); err != nil {
 		return Config{}, err
 	}
-	if err := envBool("COUNTERNOISE_KUBERNETES", &cfg.Kubernetes.Enabled); err != nil {
+	if err := envBool("FEATURETRACE_AGENT_KUBERNETES", &cfg.Kubernetes.Enabled); err != nil {
 		return Config{}, err
 	}
-	if err := envBool("COUNTERNOISE_DRY_RUN", &cfg.DryRun); err != nil {
+	if err := envBool("FEATURETRACE_AGENT_DRY_RUN", &cfg.DryRun); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"bytes"
@@ -316,9 +316,9 @@ func stampLog(rec *logsv1.LogRecord, result Result) {
 }
 
 func stampAttrs(result Result) []*commonv1.KeyValue {
-	out := []*commonv1.KeyValue{strAttr("counternoise.reason", result.Reason)}
+	out := []*commonv1.KeyValue{strAttr("featuretrace.reason", result.Reason)}
 	if result.Rule != "" {
-		out = append(out, strAttr("counternoise.rule", result.Rule))
+		out = append(out, strAttr("featuretrace.rule", result.Rule))
 	}
 	return out
 }

@@ -1,6 +1,6 @@
 # Built binary
-/counternoise
+/featuretrace-agent
 
 # Local config with real keys
-/counternoise.yaml
+/featuretrace-agent.yaml
 *.local.yaml

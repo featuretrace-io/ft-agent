@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"counternoise.io/internals/input"
-	"counternoise.io/internals/model"
+	"featuretrace.io/agent/internals/input"
+	"featuretrace.io/agent/internals/model"
 )
 
 // dockerLogEntry is the JSON envelope Docker wraps around every container log line.

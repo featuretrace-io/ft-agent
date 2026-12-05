@@ -2,7 +2,7 @@
 # matters to Datadog. Label a container to opt it in:
 #
 #   labels:
-#     - counternoise.enabled=true
+#     - featuretrace.io/enabled=true
 
 docker:
   enabled: true

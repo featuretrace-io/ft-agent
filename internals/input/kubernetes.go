@@ -21,8 +21,8 @@ const (
 	//
 	//	metadata:
 	//	  annotations:
-	//	    counternoise.enabled: "true"
-	podAnnotation = "counternoise.enabled"
+	//	    featuretrace.io/enabled: "true"
+	podAnnotation = "featuretrace.io/enabled"
 
 	// maxPartialLine bounds a log line the runtime split into pieces.
 	maxPartialLine = 1 << 20
@@ -50,8 +50,8 @@ type KubernetesInput struct {
 	LogRoot      string
 	ScanInterval time.Duration
 
-	// All tails every pod except those annotated counternoise.enabled=false.
-	// Otherwise only pods annotated counternoise.enabled=true are tailed.
+	// All tails every pod except those annotated featuretrace.io/enabled=false.
+	// Otherwise only pods annotated featuretrace.io/enabled=true are tailed.
 	All               bool
 	Namespaces        []string
 	ExcludeNamespaces []string
@@ -198,6 +198,18 @@ func (w *podWatcher) scan(ctx context.Context, fromStart bool) {
 	}
 }
 
+// podOptIn reads the opt-in annotation. The first match wins, so the current
+// name overrides a pod that still carries counternoise.enabled or
+// feature-trace.enabled.
+func podOptIn(annotations map[string]string) (string, bool) {
+	for _, key := range []string{podAnnotation, "counternoise.enabled", "feature-trace.enabled"} {
+		if value, ok := annotations[key]; ok {
+			return value, true
+		}
+	}
+	return "", false
+}
+
 // wants reports whether a pod is tailed, and why not when it is not.
 func (k *KubernetesInput) wants(namespace, pod string, info PodInfo) (bool, string) {
 	for _, excluded := range k.ExcludeNamespaces {
@@ -215,9 +227,9 @@ func (k *KubernetesInput) wants(namespace, pod string, info PodInfo) (bool, stri
 		}
 	}
 	if pod == k.SelfPod {
-		return false, "this is counterNoise"
+		return false, "this is the agent"
 	}
-	annotation, set := info.Annotations[podAnnotation]
+	annotation, set := podOptIn(info.Annotations)
 	enabled, _ := strconv.ParseBool(annotation)
 	switch {
 	case set && !enabled:

@@ -1,0 +1,12 @@
+apiVersion: v2
+name: featuretrace-agent
+description: The FeatureTrace agent. Collects traces and logs, keeps errors, slow requests and the attributes you name, and exports them to the FeatureTrace backend.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - observability
+  - opentelemetry
+  - tail-sampling
+  - logs
+  - traces

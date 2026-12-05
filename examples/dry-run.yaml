@@ -1,7 +1,7 @@
 # First week: change nothing, measure the cut.
 #
 # Everything is still exported. Records the policy would drop carry
-# counternoise.reason=drop, and GET /stats shows kept against dropped.
+# featuretrace.reason=drop, and GET /stats shows kept against dropped.
 # When the numbers look right, delete dry_run.
 
 dry_run: true

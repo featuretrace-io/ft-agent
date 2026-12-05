@@ -1,12 +1,12 @@
-{{- if and .Values.rbac.create (include "counternoise.podLogs" .) }}
+{{- if and .Values.rbac.create (include "featuretrace-agent.podLogs" .) }}
 # Pod annotations and labels are not in the log path, so the pod log source
 # lists the pods of its node. That is the only permission it has.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "counternoise.fullname" . }}
+  name: {{ include "featuretrace-agent.fullname" . }}
   labels:
-    {{- include "counternoise.labels" . | nindent 4 }}
+    {{- include "featuretrace-agent.labels" . | nindent 4 }}
 rules:
   - apiGroups: [""]
     resources: ["pods"]
@@ -15,15 +15,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "counternoise.fullname" . }}
+  name: {{ include "featuretrace-agent.fullname" . }}
   labels:
-    {{- include "counternoise.labels" . | nindent 4 }}
+    {{- include "featuretrace-agent.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "counternoise.fullname" . }}
+  name: {{ include "featuretrace-agent.fullname" . }}
 subjects:
   - kind: ServiceAccount
-    name: {{ include "counternoise.serviceAccountName" . }}
+    name: {{ include "featuretrace-agent.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}

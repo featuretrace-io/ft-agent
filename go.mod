@@ -1,4 +1,4 @@
-module counternoise.io
+module featuretrace.io/agent
 
 go 1.26.1
 

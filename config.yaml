@@ -1,13 +1,17 @@
-# counterNoise. One process, several sources, two destinations.
+# FeatureTrace Agent. One process, several sources, the FeatureTrace backend.
 #
-#   sources        OTLP over HTTP and gRPC (on), Docker container logs and
-#                  Kubernetes pod logs (opt in)
-#   destinations   any OTLP backend (upstream), FeatureTrace (featuretrace)
+#   sources      OTLP over HTTP and gRPC (on), Docker container logs and
+#                Kubernetes pod logs (opt in)
+#   destination  FeatureTrace ingest (featuretrace.endpoint)
 #
-# Environment variables override this file: COUNTERNOISE_UPSTREAM,
-# COUNTERNOISE_HEADERS, COUNTERNOISE_FEATURETRACE, COUNTERNOISE_DOCKER,
-# COUNTERNOISE_KUBERNETES, COUNTERNOISE_DRY_RUN, COUNTERNOISE_LISTEN,
-# COUNTERNOISE_GRPC_LISTEN.
+# upstream is optional. It exports the same kept records to an OTLP backend
+# you already run, so the two can be compared. Leave it empty to send only
+# to FeatureTrace.
+#
+# Environment variables override this file: FEATURETRACE_AGENT_UPSTREAM,
+# FEATURETRACE_AGENT_HEADERS, FEATURETRACE_AGENT_ENDPOINT, FEATURETRACE_AGENT_DOCKER,
+# FEATURETRACE_AGENT_KUBERNETES, FEATURETRACE_AGENT_DRY_RUN, FEATURETRACE_AGENT_LISTEN,
+# FEATURETRACE_AGENT_GRPC_LISTEN.
 
 # ── Sources ──────────────────────────────────────────────────────────
 
@@ -18,7 +22,7 @@ listen: ":4318"
 # OTLP/gRPC, for SDKs that export over gRPC. "off" turns it off.
 grpc_listen: ":4317"
 
-# Logs of containers labelled counternoise.enabled=true. Needs
+# Logs of containers labelled featuretrace.io/enabled=true. Needs
 # /var/lib/docker/containers mounted read-only.
 docker:
   enabled: false
@@ -29,8 +33,8 @@ docker:
 # /var/log/pods mounted read-only and permission to list pods.
 kubernetes:
   enabled: false
-  # annotated: only pods annotated counternoise.enabled="true"
-  # all:       every pod, except those annotated counternoise.enabled="false"
+  # annotated: only pods annotated featuretrace.io/enabled="true"
+  # all:       every pod, except those annotated featuretrace.io/enabled="false"
   select: annotated
   # namespaces: []                    # only these, when set
   # exclude_namespaces: [kube-system]

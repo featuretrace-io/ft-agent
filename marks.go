@@ -1,6 +1,6 @@
-package counternoise
+package agent
 
-import "counternoise.io/internals/model"
+import "featuretrace.io/agent/internals/model"
 
 // The finish and long-process marks are defined once, in the model package,
 // because the log parser normalizes the same names.

@@ -22,12 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
-      - run: helm lint charts/counternoise
-      - run: helm template counternoise charts/counternoise > /dev/null
-      - run: helm template counternoise charts/counternoise --set kind=Deployment > /dev/null
+      - run: helm lint charts/featuretrace-agent
+      - run: helm template featuretrace-agent charts/featuretrace-agent > /dev/null
+      - run: helm template featuretrace-agent charts/featuretrace-agent --set kind=Deployment > /dev/null
 
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t counternoise:ci .
+      - run: docker build -t featuretrace-agent:ci .

@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"context"
@@ -19,9 +19,9 @@ import (
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 
-	"counternoise.io/internals/input"
-	"counternoise.io/internals/model"
-	"counternoise.io/internals/output"
+	"featuretrace.io/agent/internals/input"
+	"featuretrace.io/agent/internals/model"
+	"featuretrace.io/agent/internals/output"
 )
 
 // Stats is the running count of what the engine received, kept, and dropped.
@@ -223,7 +223,7 @@ func (p *Engine) Run(ctx context.Context) error {
 	p.Flush(p.now())
 	if !p.waitExports(shutdownDrain) {
 		s := p.Snapshot()
-		log.Printf("counternoise stopped with %d batches (%d bytes) still queued for export", s.ExportQueueBatches, s.ExportQueueBytes)
+		log.Printf("featuretrace-agent stopped with %d batches (%d bytes) still queued for export", s.ExportQueueBatches, s.ExportQueueBytes)
 	}
 	p.otlpQueue.close()
 	p.featuretraceQueue.close()
@@ -318,13 +318,13 @@ func (p *Engine) logStart() {
 	if p.cfg.FeatureTrace.Endpoint != "" {
 		destinations = append(destinations, "featuretrace "+p.cfg.FeatureTrace.Endpoint)
 	}
-	log.Printf("counternoise sources [%s], destinations [%s], wait %s, policies [%s]",
+	log.Printf("featuretrace-agent sources [%s], destinations [%s], wait %s, policies [%s]",
 		strings.Join(sources, ", "), strings.Join(destinations, ", "), p.cfg.DecisionWait, strings.Join(names, ", "))
 	if len(destinations) == 0 {
-		log.Printf("counternoise has no destination; decisions are counted and nothing is exported")
+		log.Printf("featuretrace-agent has no destination; decisions are counted and nothing is exported")
 	}
 	if p.cfg.DryRun {
-		log.Printf("counternoise dry run: everything is exported, drops are only counted")
+		log.Printf("featuretrace-agent dry run: everything is exported, drops are only counted")
 	}
 }
 
@@ -614,7 +614,7 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 	if v.keep {
 		if countTrace {
 			p.stats.TracesKept++
-			log.Printf("counternoise keep reason=%s rule=%s spans=%d logs=%d", v.result.Reason, v.result.Rule, len(spans), len(logs))
+			log.Printf("featuretrace-agent keep reason=%s rule=%s spans=%d logs=%d", v.result.Reason, v.result.Rule, len(spans), len(logs))
 		}
 		p.stats.SpansKept += int64(len(spans))
 		p.stats.LogsKept += int64(len(logs))
@@ -624,7 +624,7 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 	}
 	if countTrace {
 		p.stats.TracesDropped++
-		log.Printf("counternoise drop trace spans=%d logs=%d", len(spans), len(logs))
+		log.Printf("featuretrace-agent drop trace spans=%d logs=%d", len(spans), len(logs))
 	}
 	p.stats.SpansDropped += int64(len(spans))
 	p.stats.LogsDropped += int64(len(logs))
@@ -664,7 +664,7 @@ func (p *Engine) send(spans []heldSpan, logs []heldLog) {
 func (p *Engine) queueOTLP(url string, msg proto.Message) {
 	payload, err := proto.Marshal(msg)
 	if err != nil {
-		log.Printf("counternoise encode %s: %v", url, err)
+		log.Printf("featuretrace-agent encode %s: %v", url, err)
 		return
 	}
 	p.otlpQueue.push(exportJob{size: len(payload), send: func(ctx context.Context) error {
