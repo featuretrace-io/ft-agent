@@ -1,4 +1,4 @@
-# counterNoise collects OTLP and exports what it keeps to New Relic.
+# FeatureTrace Agent collects OTLP and exports what it keeps to New Relic.
 
 listen: ":4318"
 upstream: "https://otlp.nr-data.net"

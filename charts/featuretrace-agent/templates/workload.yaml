@@ -1,11 +1,11 @@
-{{- $kind := include "counternoise.kind" . -}}
-{{- $podLogs := include "counternoise.podLogs" . -}}
+{{- $kind := include "featuretrace-agent.kind" . -}}
+{{- $podLogs := include "featuretrace-agent.podLogs" . -}}
 apiVersion: apps/v1
 kind: {{ $kind }}
 metadata:
-  name: {{ include "counternoise.fullname" . }}
+  name: {{ include "featuretrace-agent.fullname" . }}
   labels:
-    {{- include "counternoise.labels" . | nindent 4 }}
+    {{- include "featuretrace-agent.labels" . | nindent 4 }}
 spec:
   {{- if eq $kind "Deployment" }}
   # One instance: a trace is held in the memory of the process that saw it,
@@ -16,11 +16,11 @@ spec:
   {{- end }}
   selector:
     matchLabels:
-      {{- include "counternoise.selectorLabels" . | nindent 6 }}
+      {{- include "featuretrace-agent.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "counternoise.selectorLabels" . | nindent 8 }}
+        {{- include "featuretrace-agent.selectorLabels" . | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -35,7 +35,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "counternoise.serviceAccountName" . }}
+      serviceAccountName: {{ include "featuretrace-agent.serviceAccountName" . }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -46,17 +46,17 @@ spec:
       # Time to decide what is in memory and empty the export queues.
       terminationGracePeriodSeconds: 30
       containers:
-        - name: counternoise
-          image: "{{ required "image.repository is required, for example ghcr.io/<owner>/counternoise" .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+        - name: featuretrace-agent
+          image: "{{ required "image.repository is required, for example ghcr.io/<owner>/featuretrace-agent" .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: ["/etc/counternoise/config.yaml"]
+          args: ["/etc/featuretrace-agent/config.yaml"]
           env:
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
             {{- if .Values.headersSecret }}
-            - name: COUNTERNOISE_HEADERS
+            - name: FEATURETRACE_AGENT_HEADERS
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.headersSecret }}
@@ -95,7 +95,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - name: config
-              mountPath: /etc/counternoise
+              mountPath: /etc/featuretrace-agent
               readOnly: true
             {{- if $podLogs }}
             - name: pod-logs
@@ -108,7 +108,7 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: {{ include "counternoise.fullname" . }}
+            name: {{ include "featuretrace-agent.fullname" . }}
         {{- if $podLogs }}
         - name: pod-logs
           hostPath:

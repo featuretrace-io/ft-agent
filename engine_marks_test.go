@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"counternoise.io/internals/model"
+	"featuretrace.io/agent/internals/model"
 )
 
 // captureExporter stands in for the FeatureTrace destination. The export
@@ -122,7 +122,7 @@ func TestFinishedFailureIsKeptAndRoundTrips(t *testing.T) {
 	if !got.Timestamp.Equal(t0) {
 		t.Fatalf("timestamp %s", got.Timestamp)
 	}
-	if got.Attributes["counternoise.reason"] != ReasonError || got.Attributes["counternoise.rule"] != "errors" {
+	if got.Attributes["featuretrace.reason"] != ReasonError || got.Attributes["featuretrace.rule"] != "errors" {
 		t.Fatalf("stamp %+v", got.Attributes)
 	}
 }
@@ -165,10 +165,10 @@ func TestLongProcessIsKeptAndStreamed(t *testing.T) {
 	id := "55555555555555555555555555555555"
 
 	long := line(id, "import running", t0)
-	long.EventName = "counternoise.trace.long_process"
+	long.EventName = "featuretrace.trace.long_process"
 	e.IngestRecords([]model.Record{line(id, "started", t0), long}, t0)
 	e.Tick(t0.Add(time.Second))
-	if len(out.records()) != 2 || out.records()[0].Attributes["counternoise.reason"] != ReasonLongProcess {
+	if len(out.records()) != 2 || out.records()[0].Attributes["featuretrace.reason"] != ReasonLongProcess {
 		t.Fatalf("got %+v", out.records())
 	}
 
@@ -202,7 +202,7 @@ func TestUnmarkedTraceWaitsAndLogSpanCountsAsLatency(t *testing.T) {
 		t.Fatal("decided before decision_wait with no finish mark")
 	}
 	e.Tick(t0.Add(40 * time.Second))
-	if len(out.records()) != 2 || out.records()[0].TraceID != slow || out.records()[0].Attributes["counternoise.reason"] != ReasonLatency {
+	if len(out.records()) != 2 || out.records()[0].TraceID != slow || out.records()[0].Attributes["featuretrace.reason"] != ReasonLatency {
 		t.Fatalf("got %+v", out.records())
 	}
 }
@@ -214,10 +214,10 @@ func TestDryRunExportsEverythingAndStillCounts(t *testing.T) {
 	e.IngestRecords([]model.Record{finished(id, "success", t0)}, t0)
 	e.Tick(t0.Add(2 * time.Second))
 
-	if len(out.records()) != 1 || out.records()[0].Attributes["counternoise.reason"] != ReasonDrop {
+	if len(out.records()) != 1 || out.records()[0].Attributes["featuretrace.reason"] != ReasonDrop {
 		t.Fatalf("got %+v", out.records())
 	}
-	if _, ok := out.records()[0].Attributes["counternoise.rule"]; ok {
+	if _, ok := out.records()[0].Attributes["featuretrace.rule"]; ok {
 		t.Fatal("a would-be drop names no rule")
 	}
 	if s := e.Snapshot(); s.TracesDropped != 1 || s.TracesKept != 0 || !s.DryRun {

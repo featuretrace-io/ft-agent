@@ -230,13 +230,10 @@ func listContainers(root string) (map[string]string, error) {
 // collection, e.g. in docker-compose:
 //
 //	labels:
-//	  - counternoise.enabled=true
+//	  - featuretrace.io/enabled=true
 //
-// legacyEnabledLabel is the name the FeatureTrace agent used. It still works.
-const (
-	enabledLabel       = "counternoise.enabled"
-	legacyEnabledLabel = "feature-trace.enabled"
-)
+// counternoise.enabled and feature-trace.enabled still opt a container in.
+const enabledLabel = "featuretrace.io/enabled"
 
 // dockerConfigV2 is the minimal subset of config.v2.json we need.
 type dockerConfigV2 struct {
@@ -271,7 +268,7 @@ func (c *dockerConfigV2) containerName() string {
 
 // traceEnabled reports whether the container has opted in via enabledLabel.
 func (c *dockerConfigV2) traceEnabled() bool {
-	for _, label := range []string{enabledLabel, legacyEnabledLabel} {
+	for _, label := range []string{enabledLabel, "counternoise.enabled", "feature-trace.enabled"} {
 		if enabled, _ := strconv.ParseBool(c.Config.Labels[label]); enabled {
 			return true
 		}

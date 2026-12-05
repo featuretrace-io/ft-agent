@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"crypto/md5"
@@ -14,7 +14,7 @@ import (
 	logsv1 "go.opentelemetry.io/proto/otlp/logs/v1"
 	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 
-	"counternoise.io/internals/model"
+	"featuretrace.io/agent/internals/model"
 )
 
 // Container log lines become OTLP log records on the way in, so the engine
@@ -24,8 +24,8 @@ import (
 const (
 	// OTLP ids are fixed-length bytes. A log line may carry any string as its
 	// trace id, so a non-hex id is hashed and the original is kept here.
-	attrOriginalTraceID = "counternoise.trace_id.original"
-	attrOriginalSpanID  = "counternoise.span_id.original"
+	attrOriginalTraceID = "featuretrace.trace_id.original"
+	attrOriginalSpanID  = "featuretrace.span_id.original"
 	// attrStream is the OpenTelemetry name for stdout or stderr.
 	attrStream = "log.iostream"
 )

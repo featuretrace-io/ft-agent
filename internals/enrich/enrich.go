@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"counternoise.io/internals/model"
+	"featuretrace.io/agent/internals/model"
 )
 
 // Enricher attaches resource attributes to every record. Trace, span, feature,

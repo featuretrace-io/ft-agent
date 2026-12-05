@@ -1,14 +1,10 @@
-# counterNoise Helm values.
+# FeatureTrace Agent Helm values.
 #
-# The smallest useful install: pod logs of every node in, one vendor out.
+# The smallest useful install: pod logs of every node in, FeatureTrace out.
 #
-#   kubectl create secret generic counternoise \
-#     --from-literal=headers='dd-api-key=YOUR_KEY'
-#
-#   helm install counternoise ./charts/counternoise \
-#     --set image.repository=ghcr.io/<owner>/counternoise \
-#     --set upstream=https://otlp.datadoghq.com \
-#     --set headersSecret=counternoise
+#   helm install featuretrace-agent ./charts/featuretrace-agent \
+#     --set image.repository=ghcr.io/<owner>/featuretrace-agent \
+#     --set featuretrace.endpoint=featuretrace-ingest:50051
 
 image:
   # Required. The release workflow publishes to ghcr.io/<owner>/<repo>.
@@ -18,9 +14,9 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
-# DaemonSet: one counterNoise per node. It tails that node's pod logs, and
+# DaemonSet: one FeatureTrace Agent per node. It tails that node's pod logs, and
 #   apps send OTLP to the instance on their own node.
-# Deployment: one counterNoise for the cluster, OTLP only. Use it when a
+# Deployment: one FeatureTrace Agent for the cluster, OTLP only. Use it when a
 #   trace crosses nodes and must be judged whole. See README.md.
 kind: DaemonSet
 
@@ -49,8 +45,8 @@ featuretrace:
 # Pod logs. DaemonSet only.
 kubernetes:
   enabled: true
-  # annotated: only pods annotated counternoise.enabled="true"
-  # all:       every pod, except those annotated counternoise.enabled="false"
+  # annotated: only pods annotated featuretrace.io/enabled="true"
+  # all:       every pod, except those annotated featuretrace.io/enabled="false"
   select: annotated
   # Only these namespaces, when set.
   namespaces: []
@@ -59,7 +55,7 @@ kubernetes:
   # Where the kubelet keeps pod logs on the node.
   logPath: /var/log/pods
 
-# OTLP in. Apps send to counternoise.<namespace>:4317 (gRPC) or :4318 (HTTP).
+# OTLP in. Apps send to featuretrace-agent.<namespace>:4317 (gRPC) or :4318 (HTTP).
 service:
   enabled: true
   grpcPort: 4317
@@ -68,7 +64,7 @@ service:
 # ── Decision ─────────────────────────────────────────────────────────
 
 # true: everything is still exported, would-be drops are stamped
-# counternoise.reason=drop and counted. Start here.
+# featuretrace.reason=drop and counted. Start here.
 dryRun: false
 
 decisionWait: 10s

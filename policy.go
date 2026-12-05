@@ -1,9 +1,9 @@
-// Package counternoise is the OpenTelemetry agent, with tail-based filtering.
+// Package agent is the FeatureTrace agent, with tail-based filtering.
 //
 // One engine collects OTLP over HTTP and gRPC and, when enabled, Docker and
 // Kubernetes logs. It holds each trace until it can be judged whole, applies
-// Policy, and sends what it kept to a vendor backend, to FeatureTrace, or both.
-package counternoise
+// Policy, and sends what it kept to the FeatureTrace backend.
+package agent
 
 import (
 	"hash/fnv"

@@ -4,8 +4,8 @@ import (
 	"context"
 	"log"
 
-	pb "counternoise.io/internals/ingestpb"
-	"counternoise.io/internals/model"
+	pb "featuretrace.io/agent/internals/ingestpb"
+	"featuretrace.io/agent/internals/model"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -55,7 +55,7 @@ func recordsToProto(batch []model.Record) []*pb.LogRecord {
 	return out
 }
 
-// Send makes one attempt. The caller owns retries: counterNoise queues a
+// Send makes one attempt. The caller owns retries: FeatureTrace Agent queues a
 // failed batch and tries again with backoff. Permanent reports whether an
 // error is one a retry cannot fix.
 func (g *GrpcExporter) Send(ctx context.Context, batch []model.Record) error {

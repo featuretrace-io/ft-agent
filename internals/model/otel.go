@@ -2,20 +2,19 @@ package model
 
 import "strings"
 
-// Marks are how instrumentation tells counterNoise a trace is over, or that
+// Marks are how instrumentation tells FeatureTrace Agent a trace is over, or that
 // it will run for a long time. They are optional. Without them a trace is
 // decided when decision_wait elapses.
 //
-//	counternoise.trace.outcome      success | failure
-//	counternoise.trace.disposition  long_process
-//	event name                      counternoise.trace.finished
-//	                                counternoise.trace.long_process
+//	featuretrace.trace.outcome      success | failure
+//	featuretrace.trace.disposition  long_process
+//	event name                      featuretrace.trace.finished
+//	                                featuretrace.trace.long_process
 //
 // A finished event may carry the OTel span status attribute
 // otel.status_code = OK | ERROR instead of the outcome attribute.
 //
-// The featuretrace.* spellings below are what the FeatureTrace SDKs write.
-// They mean the same thing.
+// The counternoise.trace prefix is the previous name of these marks. It still matches.
 const (
 	AttrTraceOutcome     = "featuretrace.trace.outcome"
 	AttrTraceDisposition = "featuretrace.trace.disposition"
@@ -28,7 +27,7 @@ const (
 	DispositionLongProcess = "long_process"
 )
 
-var markPrefixes = []string{"counternoise.trace.", "featuretrace.trace."}
+var markPrefixes = []string{"featuretrace.trace.", "counternoise.trace."}
 
 // TraceSignal reports the explicit mark on a log record.
 // outcome is OutcomeSuccess, OutcomeFailure, or empty.

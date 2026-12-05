@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"context"
@@ -94,7 +94,7 @@ func (q *exportQueue) push(job exportJob) {
 	q.mu.Unlock()
 
 	if evicted > 0 {
-		log.Printf("counternoise %s queue is full, gave up %d oldest batches", q.name, evicted)
+		log.Printf("featuretrace-agent %s queue is full, gave up %d oldest batches", q.name, evicted)
 	}
 	select {
 	case q.wake <- struct{}{}:
@@ -124,11 +124,11 @@ func (q *exportQueue) run() {
 			q.done(false)
 			delay = q.backoff
 		case isPermanent(err):
-			log.Printf("counternoise %s export refused, batch given up: %v", q.name, err)
+			log.Printf("featuretrace-agent %s export refused, batch given up: %v", q.name, err)
 			q.done(true)
 			delay = q.backoff
 		default:
-			log.Printf("counternoise %s export failed, retrying in %s: %v", q.name, delay, err)
+			log.Printf("featuretrace-agent %s export failed, retrying in %s: %v", q.name, delay, err)
 			q.retry()
 			select {
 			case <-time.After(delay):

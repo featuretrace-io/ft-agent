@@ -1,4 +1,4 @@
-# counterNoise as the FeatureTrace agent: container logs in, FeatureTrace out.
+# Container logs in, FeatureTrace out.
 #
 # Services written with the FeatureTrace SDKs mark each request finished, so
 # most traces are decided about a second after the response, not after

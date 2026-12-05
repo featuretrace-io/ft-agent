@@ -1,15 +1,11 @@
-# counterNoise Helm chart
+# FeatureTrace Agent Helm chart
 
-Runs counterNoise on a cluster. It reads the logs of the pods you choose, takes OTLP from your apps on 4317 and 4318, and sends what the policy keeps to your backend.
+Runs FeatureTrace Agent on a cluster. It reads the logs of the pods you choose, takes OTLP from your apps on 4317 and 4318, and sends what the policy keeps to the FeatureTrace backend.
 
 ```bash
-kubectl create secret generic counternoise \
-  --from-literal=headers='dd-api-key=YOUR_KEY'
-
-helm install counternoise ./charts/counternoise \
-  --set image.repository=<your-registry>/counternoise \
-  --set upstream=https://otlp.datadoghq.com \
-  --set headersSecret=counternoise \
+helm install featuretrace-agent ./charts/featuretrace-agent \
+  --set image.repository=<your-registry>/featuretrace-agent \
+  --set featuretrace.endpoint=featuretrace-ingest:50051 \
   --set dryRun=true
 ```
 
@@ -20,10 +16,10 @@ Opt a pod in with an annotation on its template:
 ```yaml
 metadata:
   annotations:
-    counternoise.enabled: "true"
+    featuretrace.io/enabled: "true"
 ```
 
-Or read everything with `--set kubernetes.select=all` and opt pods out with `counternoise.enabled: "false"`.
+Or read everything with `--set kubernetes.select=all` and opt pods out with `featuretrace.io/enabled: "false"`.
 
 ## Which kind
 

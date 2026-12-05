@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"counternoise.io/internals/model"
+	"featuretrace.io/agent/internals/model"
 )
 
 func waitIdle(t *testing.T, q *exportQueue) {

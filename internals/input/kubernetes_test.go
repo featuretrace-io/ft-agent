@@ -64,20 +64,20 @@ func TestKubernetesTailsOnlyAnnotatedPods(t *testing.T) {
 	writeLog(t, root, "prod_shop-7d9f_uid-1", "api", "0.log")
 	writeLog(t, root, "prod_quiet-55c4_uid-2", "api", "0.log")
 	writeLog(t, root, "kube-system_coredns-1_uid-3", "coredns", "0.log")
-	writeLog(t, root, "prod_counternoise-x_uid-4", "counternoise", "0.log")
+	writeLog(t, root, "prod_featuretrace-agent-x_uid-4", "featuretrace-agent", "0.log")
 
-	on := map[string]string{"counternoise.enabled": "true"}
+	on := map[string]string{"featuretrace.io/enabled": "true"}
 	k := &KubernetesInput{
 		LogRoot:           root,
 		ScanInterval:      20 * time.Millisecond,
 		ExcludeNamespaces: []string{"kube-system"},
 		NodeName:          "node-a",
-		SelfPod:           "counternoise-x",
+		SelfPod:           "featuretrace-agent-x",
 		Pods: fakePods{
-			"prod/shop-7d9f":        {Annotations: on, Labels: map[string]string{"app.kubernetes.io/name": "shop"}},
-			"prod/quiet-55c4":       {},
-			"kube-system/coredns-1": {Annotations: on},
-			"prod/counternoise-x":   {Annotations: on},
+			"prod/shop-7d9f":            {Annotations: on, Labels: map[string]string{"app.kubernetes.io/name": "shop"}},
+			"prod/quiet-55c4":           {},
+			"kube-system/coredns-1":     {Annotations: on},
+			"prod/featuretrace-agent-x": {Annotations: on},
 		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -98,7 +98,7 @@ func TestKubernetesTailsOnlyAnnotatedPods(t *testing.T) {
 	)
 	writeLog(t, root, "prod_quiet-55c4_uid-2", "api", "0.log", at+" stdout F not annotated")
 	writeLog(t, root, "kube-system_coredns-1_uid-3", "coredns", "0.log", at+" stdout F excluded namespace")
-	writeLog(t, root, "prod_counternoise-x_uid-4", "counternoise", "0.log", at+" stdout F counterNoise itself")
+	writeLog(t, root, "prod_featuretrace-agent-x_uid-4", "featuretrace-agent", "0.log", at+" stdout F FeatureTrace Agent itself")
 
 	got := collect(t, out, 2)
 	first, second := got[0], got[1]
@@ -134,16 +134,16 @@ func TestKubernetesTailsOnlyAnnotatedPods(t *testing.T) {
 }
 
 func TestKubernetesSelectAllHonoursOptOut(t *testing.T) {
-	k := &KubernetesInput{All: true, SelfPod: "counternoise-x", ExcludeNamespaces: []string{"kube-system"}}
+	k := &KubernetesInput{All: true, SelfPod: "featuretrace-agent-x", ExcludeNamespaces: []string{"kube-system"}}
 	cases := []struct {
 		namespace, pod string
 		info           PodInfo
 		want           bool
 	}{
 		{"prod", "shop", PodInfo{}, true},
-		{"prod", "noisy", PodInfo{Annotations: map[string]string{"counternoise.enabled": "false"}}, false},
+		{"prod", "noisy", PodInfo{Annotations: map[string]string{"featuretrace.io/enabled": "false"}}, false},
 		{"kube-system", "coredns", PodInfo{}, false},
-		{"prod", "counternoise-x", PodInfo{}, false},
+		{"prod", "featuretrace-agent-x", PodInfo{}, false},
 	}
 	for _, c := range cases {
 		if got, why := k.wants(c.namespace, c.pod, c.info); got != c.want {
@@ -196,7 +196,7 @@ func TestAPIPodsListsThisNodeAndFollowsPages(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Query().Get("continue") == "" {
-			w.Write([]byte(`{"metadata":{"continue":"page-2"},"items":[{"metadata":{"name":"shop","namespace":"prod","annotations":{"counternoise.enabled":"true"}}}]}`))
+			w.Write([]byte(`{"metadata":{"continue":"page-2"},"items":[{"metadata":{"name":"shop","namespace":"prod","annotations":{"featuretrace.io/enabled":"true"}}}]}`))
 			return
 		}
 		w.Write([]byte(`{"metadata":{},"items":[{"metadata":{"name":"cart","namespace":"prod","labels":{"app":"cart"}}}]}`))
@@ -216,7 +216,7 @@ func TestAPIPodsListsThisNodeAndFollowsPages(t *testing.T) {
 	if len(pods) != 2 || len(queries) != 2 {
 		t.Fatalf("pods %+v after %d requests", pods, len(queries))
 	}
-	if pods["prod/shop"].Annotations["counternoise.enabled"] != "true" || pods["prod/cart"].Labels["app"] != "cart" {
+	if pods["prod/shop"].Annotations["featuretrace.io/enabled"] != "true" || pods["prod/cart"].Labels["app"] != "cart" {
 		t.Fatalf("pods %+v", pods)
 	}
 

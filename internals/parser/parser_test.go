@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"counternoise.io/internals/input"
-	"counternoise.io/internals/model"
+	"featuretrace.io/agent/internals/input"
+	"featuretrace.io/agent/internals/model"
 )
 
 func TestParseFeatureTraceJSON(t *testing.T) {

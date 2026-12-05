@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"context"
@@ -91,19 +91,19 @@ func TestMetricsEndpoint(t *testing.T) {
 		t.Fatalf("content type %q", ct)
 	}
 	for _, want := range []string{
-		"# TYPE counternoise_traces_total counter\n",
-		`counternoise_traces_total{decision="kept"} 1` + "\n",
-		`counternoise_traces_total{decision="dropped"} 1` + "\n",
-		`counternoise_decisions_total{decision="kept",reason="error"} 1` + "\n",
-		`counternoise_decisions_total{decision="dropped",reason="drop"} 1` + "\n",
-		"counternoise_traces_buffered 0\n",
-		"counternoise_dry_run 0\n",
+		"# TYPE featuretrace_agent_traces_total counter\n",
+		`featuretrace_agent_traces_total{decision="kept"} 1` + "\n",
+		`featuretrace_agent_traces_total{decision="dropped"} 1` + "\n",
+		`featuretrace_agent_decisions_total{decision="kept",reason="error"} 1` + "\n",
+		`featuretrace_agent_decisions_total{decision="dropped",reason="drop"} 1` + "\n",
+		"featuretrace_agent_traces_buffered 0\n",
+		"featuretrace_agent_dry_run 0\n",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in:\n%s", want, body)
 		}
 	}
-	if !strings.Contains(body, `counternoise_bytes_total{decision="kept"} `) || strings.Contains(body, `counternoise_bytes_total{decision="kept"} 0`+"\n") {
+	if !strings.Contains(body, `featuretrace_agent_bytes_total{decision="kept"} `) || strings.Contains(body, `featuretrace_agent_bytes_total{decision="kept"} 0`+"\n") {
 		t.Errorf("kept bytes should be counted:\n%s", body)
 	}
 }

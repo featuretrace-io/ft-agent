@@ -1,14 +1,14 @@
-package counternoise
+package agent
 
 import (
 	"context"
 	"log"
 	"time"
 
-	"counternoise.io/internals/enrich"
-	"counternoise.io/internals/input"
-	"counternoise.io/internals/model"
-	"counternoise.io/internals/parser"
+	"featuretrace.io/agent/internals/enrich"
+	"featuretrace.io/agent/internals/input"
+	"featuretrace.io/agent/internals/model"
+	"featuretrace.io/agent/internals/parser"
 )
 
 const (
@@ -60,7 +60,7 @@ func (p *Engine) runLogSource(ctx context.Context, name string, source input.Inp
 	}()
 
 	if err := source.Start(ctx, raw); err != nil && ctx.Err() == nil {
-		log.Printf("counternoise %s source stopped: %v", name, err)
+		log.Printf("featuretrace-agent %s source stopped: %v", name, err)
 	}
 	close(raw)
 	<-done

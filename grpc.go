@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"context"

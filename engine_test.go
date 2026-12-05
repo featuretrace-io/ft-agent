@@ -1,4 +1,4 @@
-package counternoise
+package agent
 
 import (
 	"io"
@@ -62,8 +62,8 @@ func TestEngineKeepsErrorsAndDropsFastSuccess(t *testing.T) {
 	if traceIDOfSpan(kept) != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 		t.Fatalf("exported trace %s", traceIDOfSpan(kept))
 	}
-	if attr(kept, "counternoise.reason") != ReasonError {
-		t.Fatalf("stamp %s", attr(kept, "counternoise.reason"))
+	if attr(kept, "featuretrace.reason") != ReasonError {
+		t.Fatalf("stamp %s", attr(kept, "featuretrace.reason"))
 	}
 }
 

@@ -1,4 +1,4 @@
-# counterNoise collects OTLP and exports what it keeps to Datadog.
+# FeatureTrace Agent collects OTLP and exports what it keeps to Datadog.
 
 listen: ":4318"
 upstream: "https://otlp.datadoghq.com"
