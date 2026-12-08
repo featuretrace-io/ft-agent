@@ -72,6 +72,16 @@ finishGrace: 1s
 maxTraces: 10000
 exportQueueMb: 64
 
+# How records get their feature. propagate copies a trace's feature to every
+# record of the trace that names none. rules name traces no record named:
+#   rules:
+#     - feature: cart
+#       match:
+#         http.route: "/api/cart/*"
+features:
+  propagate: true
+  rules: []
+
 # Tried in order. The first match is kept. What matches nothing is dropped.
 policies:
   - name: errors

@@ -89,7 +89,8 @@ type heldSpan struct {
 	schema   string
 	scopeURL string
 	span     *tracev1.Span
-	size     int // encoded size when it arrived, for the byte counters
+	size     int          // encoded size when it arrived, for the byte counters
+	own      featureMatch // the feature the span names by itself, or its own rule
 }
 
 type heldLog struct {
@@ -99,6 +100,7 @@ type heldLog struct {
 	scopeURL string
 	record   *logsv1.LogRecord
 	size     int
+	own      featureMatch
 }
 
 func spansOf(req *coltracepb.ExportTraceServiceRequest) []heldSpan {
@@ -226,6 +228,7 @@ func observeSpan(h heldSpan, traceID string) observation {
 	collectAttrs(attrs, h.resource.GetAttributes())
 	collectAttrs(attrs, h.span.GetAttributes())
 	obs := observation{Input: Input{ID: traceID, Attributes: attrs}}
+	obs.root = hexID(h.span.GetParentSpanId()) == ""
 	obs.outcome, obs.long = traceMark(attrs, "")
 	obs.HasError = h.span.GetStatus().GetCode() == tracev1.Status_STATUS_CODE_ERROR ||
 		attrsFailed(attrs) || obs.outcome == OutcomeFailure

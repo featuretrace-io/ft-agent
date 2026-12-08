@@ -35,5 +35,8 @@ data:
     max_traces: {{ .Values.maxTraces }}
     export_queue_mb: {{ .Values.exportQueueMb }}
 
+    features:
+      {{- toYaml .Values.features | nindent 6 }}
+
     policies:
       {{- toYaml .Values.policies | nindent 6 }}

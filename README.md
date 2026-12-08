@@ -71,7 +71,7 @@ policies:
     threshold: 1s
   - name: checkout
     type: attribute
-    key: feature
+    key: featuretrace.feature
     values: ["checkout"]
   - name: rest
     type: sample
@@ -79,6 +79,51 @@ policies:
 ```
 
 Kept spans and logs are stamped `featuretrace.reason` and `featuretrace.rule`, so the backend can show which rule accounts for the volume that remains.
+
+An `attribute` rule on `featuretrace.feature` (or `feature`) sees the trace's feature after propagation, so it keeps the whole trace, including services that never set the feature themselves.
+
+## Features
+
+FeatureTrace groups everything by product feature: checkout, search, login. Every span and log record the agent exports carries `featuretrace.feature`. It comes from the first of these layers that has a value:
+
+| Layer | Where the feature comes from | `featuretrace.feature.source` |
+| --- | --- | --- |
+| Explicit | `featuretrace.feature` (or `feature`) on the span or log record, or `featuretrace.feature` on its resource. The FeatureTrace SDKs set it, and pass it to the next service in the `x-feature` header. | `explicit` |
+| Propagated | The trace's **primary feature**, copied to every record of the trace that does not name one, in every service. `payments-api` inherits `checkout` without a code change. | `propagated` |
+| Rule | `features.rules` in the config, for traces that no record names. The root span is tried first, and the result is carried to the whole trace. | `rule`, with the rule's name in `featuretrace.feature.rule` |
+
+The primary feature of a trace is the explicit feature of its root span. If the root span names none, it is the feature on the earliest record that names one. If no record names one, it is the first rule that matches the root span, then the first rule that matches any record.
+
+A record that names its own feature keeps it. When the records of a trace name more than one feature, each record is also stamped `featuretrace.features`: all of them, comma separated, the primary first (`checkout,recommendations`).
+
+```yaml
+features:
+  propagate: true            # default
+  rules:
+    - name: cart-routes      # stamped as featuretrace.feature.rule; default: the feature
+      feature: cart
+      match:                 # every key must match; * is any run of characters, / included
+        http.route: "/api/cart/*"
+    - feature: payments
+      match:
+        service.name: payments-api
+```
+
+`match` reads span and log attributes and resource attributes, such as `service.name`, `http.route` or `k8s.namespace.name`.
+
+### Naming features
+
+Feature names are lowercase letters, digits, `-` and `_`, with a dot between levels:
+
+| Name | Means |
+| --- | --- |
+| `checkout` | a feature |
+| `checkout.payment` | a part of `checkout` |
+| `checkout.payment.3ds` | a part of `checkout.payment` |
+
+A dot only ever means "part of", so a parent can include its children without a schema of its own: the FeatureTrace query API reads `feature=checkout.*` as `checkout` plus everything under it. Rule features must follow this convention, or the config does not load. Names that applications set are passed through as they are, so keep them to the same form.
+
+`/stats` and `/metrics` count every decided record, kept or not, by layer (`records_by_feature_source`). The `none` count is the traffic no layer could name: it says where a rule is missing.
 
 ## When it decides
 
@@ -164,6 +209,7 @@ go run ./cmd/featuretrace-agent config.yaml
 | Path | What |
 | --- | --- |
 | `policy.go` | Rules and the decision |
+| `features.go` | Feature assignment: explicit, propagated, rules |
 | `engine.go` | Buffer by trace, decision timing, verdicts, stats |
 | `queue.go` | Per-destination export queue and retry |
 | `otlp.go`, `grpc.go`, `convert.go` | OTLP over HTTP and gRPC, and container log record to and from OTLP |
