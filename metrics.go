@@ -50,6 +50,11 @@ func (p *Engine) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 		value("featuretrace_agent_decisions_total", fmt.Sprintf(`decision="dropped",reason=%q`, reason), float64(s.DroppedByReason[reason]))
 	}
 
+	metric("featuretrace_agent_records_by_feature_source_total", "counter", "Spans and log records decided, kept or not, by the layer that named their feature.")
+	for _, source := range sortedKeys(s.RecordsByFeatureSource) {
+		value("featuretrace_agent_records_by_feature_source_total", fmt.Sprintf(`source=%q`, source), float64(s.RecordsByFeatureSource[source]))
+	}
+
 	metric("featuretrace_agent_export_queue_batches", "gauge", "Batches waiting to be exported.")
 	value("featuretrace_agent_export_queue_batches", "", float64(s.ExportQueueBatches))
 	metric("featuretrace_agent_export_queue_bytes", "gauge", "Size of the batches waiting to be exported.")

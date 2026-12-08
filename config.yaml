@@ -57,6 +57,32 @@ upstream: ""
 # destination. Past it the oldest waiting batch is given up.
 export_queue_mb: 64
 
+# ── Features ─────────────────────────────────────────────────────────
+
+# Every exported span and log record carries featuretrace.feature. It comes
+# from the first layer that has one:
+#   explicit    featuretrace.feature (or feature) on the record, or
+#               featuretrace.feature on its resource
+#   propagated  the trace's primary feature: the root span's, else the one on
+#               the earliest record that names one. Copied to every record of
+#               the trace that names none, across services.
+#   rule        the rules below, for traces no record named. The root span
+#               is tried first.
+# Records are stamped featuretrace.feature.source (explicit, propagated,
+# rule). Feature names are lowercase, with dots between levels:
+# checkout, checkout.payment.
+features:
+  propagate: true
+  # rules:
+  #   - name: cart-routes          # stamped as featuretrace.feature.rule
+  #     feature: cart
+  #     match:                     # every key must match; * is any text
+  #       http.route: "/api/cart/*"
+  #   - feature: payments
+  #     match:
+  #       service.name: payments-api
+  rules: []
+
 # ── Decision ─────────────────────────────────────────────────────────
 
 # true: export everything, stamp what would be dropped, count it in /stats.

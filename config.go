@@ -42,6 +42,10 @@ type Config struct {
 	// counts it in /stats. Nothing is lost while a policy is being tried.
 	DryRun bool `yaml:"dry_run"`
 
+	// Features controls how each record gets its feature: propagation
+	// across a trace, and rules for traffic that names none.
+	Features FeatureConfig `yaml:"features"`
+
 	Policy Policy `yaml:",inline"`
 }
 
@@ -154,6 +158,9 @@ func Load(path string) (Config, error) {
 	}
 	if s := cfg.Kubernetes.Select; s != "annotated" && s != "all" {
 		return Config{}, fmt.Errorf("kubernetes.select: %q is not annotated or all", s)
+	}
+	if err := cfg.Features.validate(); err != nil {
+		return Config{}, err
 	}
 
 	if v := os.Getenv("FEATURETRACE_AGENT_LISTEN"); v != "" {

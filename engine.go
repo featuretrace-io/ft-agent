@@ -53,12 +53,17 @@ type Stats struct {
 	DryRun             bool             `json:"dry_run"`
 	KeptByReason       map[string]int64 `json:"kept_by_reason"`
 	DroppedByReason    map[string]int64 `json:"dropped_by_reason"`
+	// RecordsByFeatureSource counts every decided span and log record, kept
+	// or not, by the layer that named its feature: explicit, propagated,
+	// rule, or none.
+	RecordsByFeatureSource map[string]int64 `json:"records_by_feature_source"`
 }
 
 type verdict struct {
-	keep   bool
-	result Result
-	until  time.Time
+	keep     bool
+	result   Result
+	until    time.Time
+	features featureAssignment
 }
 
 type pending struct {
@@ -73,6 +78,7 @@ type pending struct {
 	attrs    map[string]string
 	outcome  string
 	long     bool
+	features traceFeatures
 }
 
 // observation is what one span or log record contributes to its trace.
@@ -82,6 +88,8 @@ type observation struct {
 	long    bool
 	start   time.Time
 	end     time.Time
+	feature featureMatch // what the record names by itself
+	root    bool         // a span with no parent
 }
 
 // recordExporter is the FeatureTrace destination.
@@ -121,6 +129,9 @@ func NewEngine(cfg Config) (*Engine, error) {
 	if len(cfg.Policy.Rules) == 0 {
 		cfg.Policy = DefaultPolicy()
 	}
+	if err := cfg.Features.validate(); err != nil {
+		return nil, err
+	}
 	e := &Engine{
 		cfg:       cfg,
 		client:    &http.Client{Timeout: 10 * time.Second},
@@ -128,9 +139,10 @@ func NewEngine(cfg Config) (*Engine, error) {
 		verdicts:  map[string]verdict{},
 		resources: map[string]*resourcev1.Resource{},
 		stats: Stats{
-			DryRun:          cfg.DryRun,
-			KeptByReason:    map[string]int64{},
-			DroppedByReason: map[string]int64{},
+			DryRun:                 cfg.DryRun,
+			KeptByReason:           map[string]int64{},
+			DroppedByReason:        map[string]int64{},
+			RecordsByFeatureSource: map[string]int64{},
 		},
 		now: time.Now,
 	}
@@ -363,7 +375,10 @@ func (p *Engine) IngestTraces(req *coltracepb.ExportTraceServiceRequest, now tim
 			if id == "" {
 				p.stats.TracesReceived++
 			}
-			p.accept(id, observeSpan(h, id), []heldSpan{h}, nil, now, exportSpans, exportLogs)
+			obs := observeSpan(h, id)
+			h.own = p.ownFeature(h.span.GetAttributes(), h.resource.GetAttributes(), obs.Attributes)
+			obs.feature = h.own
+			p.accept(id, obs, []heldSpan{h}, nil, now, exportSpans, exportLogs)
 		}
 	})
 	p.send(spans, logs)
@@ -394,7 +409,10 @@ func (p *Engine) ingestLogs(held []heldLog, now time.Time) {
 			p.stats.LogsReceived++
 			p.stats.BytesReceived += int64(h.size)
 			id := traceIDOfLog(h.record)
-			p.accept(id, observeLog(h, id), nil, []heldLog{h}, now, exportSpans, exportLogs)
+			obs := observeLog(h, id)
+			h.own = p.ownFeature(h.record.GetAttributes(), h.resource.GetAttributes(), obs.Attributes)
+			obs.feature = h.own
+			p.accept(id, obs, nil, []heldLog{h}, now, exportSpans, exportLogs)
 		}
 	})
 	p.send(spans, logs)
@@ -406,12 +424,20 @@ func (p *Engine) accept(id string, obs observation, spans []heldSpan, logs []hel
 	if id == "" {
 		p.untraced++
 		obs.SampleKey = untracedKey(p.untraced)
-		v := verdict{result: p.cfg.Policy.Decide(obs.Input)}
+		// A record with no trace has only its own feature to go on.
+		features := featureAssignment{primary: obs.feature}
+		obs.Attributes = features.policyAttrs(obs.Attributes)
+		v := verdict{result: p.cfg.Policy.Decide(obs.Input), features: features}
 		v.keep = v.result.Keep
 		p.applyVerdict(v, spans, logs, len(spans) > 0, exportSpans, exportLogs)
 		return
 	}
 	if v, ok := p.verdicts[id]; ok && now.Before(v.until) {
+		// A trace decided before any record named a feature takes the
+		// first late record that does, for the records still to come.
+		if v.features.adopt(obs.feature) {
+			p.verdicts[id] = v
+		}
 		p.applyVerdict(p.lateVerdict(id, v, obs, now), spans, logs, false, exportSpans, exportLogs)
 		return
 	}
@@ -431,7 +457,7 @@ func (p *Engine) lateVerdict(id string, v verdict, obs observation, now time.Tim
 		if !result.Keep || result.Reason != ReasonError {
 			return v
 		}
-		v = verdict{keep: true, result: result, until: now.Add(p.cfg.DecisionWait)}
+		v = verdict{keep: true, result: result, until: now.Add(p.cfg.DecisionWait), features: v.features}
 	default:
 		return v
 	}
@@ -477,7 +503,16 @@ func (p *Engine) Snapshot() Stats {
 	}
 	out.KeptByReason = copyCounts(p.stats.KeptByReason)
 	out.DroppedByReason = copyCounts(p.stats.DroppedByReason)
+	out.RecordsByFeatureSource = copyCounts(p.stats.RecordsByFeatureSource)
 	return out
+}
+
+func (p *Engine) countFeatureSource(m featureMatch) {
+	source := m.source
+	if m.name == "" {
+		source = FeatureSourceNone
+	}
+	p.stats.RecordsByFeatureSource[source]++
 }
 
 func (p *Engine) ingest(now time.Time, fn func(spans *[]heldSpan, logs *[]heldLog)) ([]heldSpan, []heldLog) {
@@ -524,6 +559,11 @@ func (p *Engine) stage(id string, obs observation, spans []heldSpan, logs []held
 	for k, v := range obs.Attributes {
 		t.attrs[k] = v
 	}
+	at := obs.start
+	if !plausible(at, now) {
+		at = now
+	}
+	t.features.observe(obs.feature, obs.root, at)
 	t.spans = append(t.spans, spans...)
 	t.logs = append(t.logs, logs...)
 }
@@ -570,6 +610,7 @@ func (p *Engine) evictOldestLocked(now time.Time, spans *[]heldSpan, logs *[]hel
 }
 
 func (p *Engine) decideTraceLocked(id string, t *pending, now time.Time, spans *[]heldSpan, logs *[]heldLog) {
+	features := t.features.assignment(p.cfg.Features.propagate())
 	var result Result
 	if t.long {
 		result = Result{Keep: true, Reason: ReasonLongProcess, Rule: ReasonLongProcess}
@@ -582,10 +623,10 @@ func (p *Engine) decideTraceLocked(id string, t *pending, now time.Time, spans *
 			ID:         id,
 			HasError:   t.hasError,
 			Duration:   duration,
-			Attributes: t.attrs,
+			Attributes: features.policyAttrs(t.attrs),
 		})
 	}
-	v := verdict{keep: result.Keep, result: result, until: now.Add(p.cfg.DecisionWait)}
+	v := verdict{keep: result.Keep, result: result, until: now.Add(p.cfg.DecisionWait), features: features}
 	p.verdicts[id] = v
 	p.applyVerdict(v, t.spans, t.logs, true, spans, logs)
 	delete(p.traces, id)
@@ -601,13 +642,26 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 	for i := range logs {
 		size += int64(logs[i].size)
 	}
-	if v.keep || p.cfg.DryRun {
-		for i := range spans {
-			stampSpan(spans[i].span, v.result)
+	exported := v.keep || p.cfg.DryRun
+	for i := range spans {
+		m := v.features.forRecord(spans[i].own)
+		p.countFeatureSource(m)
+		if exported {
+			span := spans[i].span
+			span.Attributes = stampFeature(span.Attributes, m, v.features.all)
+			stampSpan(span, v.result)
 		}
-		for i := range logs {
-			stampLog(logs[i].record, v.result)
+	}
+	for i := range logs {
+		m := v.features.forRecord(logs[i].own)
+		p.countFeatureSource(m)
+		if exported {
+			rec := logs[i].record
+			rec.Attributes = stampFeature(rec.Attributes, m, v.features.all)
+			stampLog(rec, v.result)
 		}
+	}
+	if exported {
 		*exportSpans = append(*exportSpans, spans...)
 		*exportLogs = append(*exportLogs, logs...)
 	}
