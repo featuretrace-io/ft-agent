@@ -28,6 +28,7 @@ data:
     {{- end }}
     featuretrace:
       endpoint: {{ .Values.featuretrace.endpoint | quote }}
+      insecure: {{ .Values.featuretrace.insecure | default false }}
 
     dry_run: {{ .Values.dryRun }}
     decision_wait: {{ .Values.decisionWait }}

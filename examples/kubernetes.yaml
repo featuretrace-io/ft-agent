@@ -13,7 +13,8 @@ kubernetes:
   exclude_namespaces: [kube-system]
 
 featuretrace:
-  endpoint: "featuretrace-ingest:50051"
+  endpoint: "acme.ingest.featuretrace.io:443"
+  # api_key comes from FEATURETRACE_AGENT_API_KEY (the chart's apiKeySecret)
 
 policies:
   - name: errors

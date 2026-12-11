@@ -4,7 +4,8 @@
 #
 #   helm install featuretrace-agent ./charts/featuretrace-agent \
 #     --set image.repository=ghcr.io/<owner>/featuretrace-agent \
-#     --set featuretrace.endpoint=featuretrace-ingest:50051
+#     --set featuretrace.endpoint=acme.ingest.featuretrace.io:443 \
+#     --set featuretrace.apiKeySecret=featuretrace-api-key
 
 image:
   # Required. The release workflow publishes to ghcr.io/<owner>/<repo>.
@@ -37,8 +38,15 @@ headersSecret: ""
 headers: {}
 
 featuretrace:
-  # host:port of a FeatureTrace ingest API. Empty turns it off.
+  # host:port of your tenant's FeatureTrace ingest API, such as
+  # acme.ingest.featuretrace.io:443. Empty turns it off.
   endpoint: ""
+  # Name of an existing Secret whose key "api-key" holds the tenant's ingest
+  # API key (ftk_...):
+  #   kubectl create secret generic featuretrace-api-key --from-literal=api-key=ftk_...
+  apiKeySecret: ""
+  # true sends without TLS, also to port 443. For a local backend only.
+  insecure: false
 
 # ── Sources ──────────────────────────────────────────────────────────
 

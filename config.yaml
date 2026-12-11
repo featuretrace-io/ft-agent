@@ -49,9 +49,13 @@ upstream: ""
 # headers:
 #   dd-api-key: "..."
 
-# FeatureTrace ingest API, host:port. Kept logs are stored there.
+# FeatureTrace ingest API, host:port. Kept spans and logs are stored there
+# (ingest contract v2). The endpoint and API key are on your tenant's page
+# in FeatureTrace; the key is shown once. TLS is used for port 443.
 # featuretrace:
-#   endpoint: "localhost:50051"
+#   endpoint: "acme.ingest.featuretrace.io:443"
+#   api_key: "ftk_..."            # or FEATURETRACE_AGENT_API_KEY
+#   insecure: false               # true: no TLS, for a local stack only
 
 # Memory, per destination, for batches waiting on a slow or unreachable
 # destination. Past it the oldest waiting batch is given up.

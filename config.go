@@ -75,7 +75,14 @@ type KubernetesConfig struct {
 // FeatureTraceConfig is the gRPC ingest API of a FeatureTrace backend.
 // An empty endpoint turns the destination off.
 type FeatureTraceConfig struct {
-	Endpoint string        `yaml:"endpoint"`
+	// Endpoint is the tenant's ingest host:port, such as
+	// acme.ingest.featuretrace.io:443. TLS is used for port 443.
+	Endpoint string `yaml:"endpoint"`
+	// APIKey is the tenant's ingest API key (ftk_...), sent with every call
+	// as "authorization: Bearer". Shown once when it is created.
+	APIKey string `yaml:"api_key"`
+	// Insecure sends without TLS, also to port 443. For a local stack.
+	Insecure bool          `yaml:"insecure"`
 	Timeout  time.Duration `yaml:"timeout"`
 }
 
@@ -130,7 +137,9 @@ func (cfg *Config) applyDefaults() {
 //	FEATURETRACE_AGENT_GRPC_LISTEN   OTLP/gRPC listen address, or off
 //	FEATURETRACE_AGENT_UPSTREAM      OTLP destination
 //	FEATURETRACE_AGENT_HEADERS       name=value,name=value sent to the upstream
-//	FEATURETRACE_AGENT_ENDPOINT  FeatureTrace ingest host:port
+//	FEATURETRACE_AGENT_ENDPOINT      FeatureTrace ingest host:port
+//	FEATURETRACE_AGENT_API_KEY       FeatureTrace ingest API key (ftk_...)
+//	FEATURETRACE_AGENT_INSECURE      true to send to FeatureTrace without TLS
 //	FEATURETRACE_AGENT_DOCKER        true to tail labelled containers
 //	FEATURETRACE_AGENT_KUBERNETES    true to tail pod logs on this node
 //	FEATURETRACE_AGENT_DRY_RUN       true to export everything and only count
@@ -174,6 +183,12 @@ func Load(path string) (Config, error) {
 	}
 	if v := os.Getenv("FEATURETRACE_AGENT_ENDPOINT"); v != "" {
 		cfg.FeatureTrace.Endpoint = v
+	}
+	if v := os.Getenv("FEATURETRACE_AGENT_API_KEY"); v != "" {
+		cfg.FeatureTrace.APIKey = strings.TrimSpace(v)
+	}
+	if err := envBool("FEATURETRACE_AGENT_INSECURE", &cfg.FeatureTrace.Insecure); err != nil {
+		return Config{}, err
 	}
 	if v := os.Getenv("FEATURETRACE_AGENT_HEADERS"); v != "" {
 		if cfg.Headers == nil {

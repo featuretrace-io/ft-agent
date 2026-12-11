@@ -7,8 +7,11 @@
 docker:
   enabled: true
 
+# Your tenant's endpoint and API key. Keep the key out of this file with
+# FEATURETRACE_AGENT_API_KEY.
 featuretrace:
-  endpoint: "localhost:50051"
+  endpoint: "acme.ingest.featuretrace.io:443"
+  # api_key: "ftk_..."
 
 decision_wait: 30s
 

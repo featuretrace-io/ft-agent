@@ -46,6 +46,8 @@ func TestEnvironmentOverridesTheFile(t *testing.T) {
 	t.Setenv("FEATURETRACE_AGENT_UPSTREAM", "https://otlp.example.com")
 	t.Setenv("FEATURETRACE_AGENT_HEADERS", "dd-api-key=abc, x-team = payments")
 	t.Setenv("FEATURETRACE_AGENT_ENDPOINT", "ingest:50051")
+	t.Setenv("FEATURETRACE_AGENT_API_KEY", " ftk_7k2m9q4x8p1a_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg\n")
+	t.Setenv("FEATURETRACE_AGENT_INSECURE", "true")
 	t.Setenv("FEATURETRACE_AGENT_DOCKER", "true")
 	t.Setenv("FEATURETRACE_AGENT_DRY_RUN", "true")
 
@@ -55,6 +57,9 @@ func TestEnvironmentOverridesTheFile(t *testing.T) {
 	}
 	if cfg.Upstream != "https://otlp.example.com" || cfg.FeatureTrace.Endpoint != "ingest:50051" {
 		t.Fatalf("destinations %+v", cfg)
+	}
+	if cfg.FeatureTrace.APIKey != "ftk_7k2m9q4x8p1a_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg" || !cfg.FeatureTrace.Insecure {
+		t.Fatalf("featuretrace %+v", cfg.FeatureTrace)
 	}
 	if cfg.Headers["dd-api-key"] != "abc" || cfg.Headers["x-team"] != "payments" {
 		t.Fatalf("headers %+v", cfg.Headers)

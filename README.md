@@ -16,10 +16,13 @@ Errors, slow requests, and the attributes you name are kept. The rest is sampled
 docker build -t featuretrace-agent .
 
 docker run --rm -p 4317:4317 -p 4318:4318 \
-  -e FEATURETRACE_AGENT_ENDPOINT=featuretrace-ingest:50051 \
+  -e FEATURETRACE_AGENT_ENDPOINT=acme.ingest.featuretrace.io:443 \
+  -e FEATURETRACE_AGENT_API_KEY=ftk_... \
   -e FEATURETRACE_AGENT_DRY_RUN=true \
   featuretrace-agent
 ```
+
+The endpoint and the API key are on your tenant's page in FeatureTrace; the key is shown once, when it is created.
 
 Point your OpenTelemetry SDK at it. In dry run everything is still exported. Records the policy would drop are stamped `featuretrace.reason=drop`, and the counters show the cut:
 
@@ -42,13 +45,16 @@ Remove `FEATURETRACE_AGENT_DRY_RUN` when the number looks right.
 docker run --rm -p 4317:4317 -p 4318:4318 \
   -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
   -e FEATURETRACE_AGENT_DOCKER=true \
-  -e FEATURETRACE_AGENT_ENDPOINT=featuretrace-ingest:50051 \
+  -e FEATURETRACE_AGENT_ENDPOINT=acme.ingest.featuretrace.io:443 \
+  -e FEATURETRACE_AGENT_API_KEY=ftk_... \
   featuretrace-agent
 
 # Kubernetes: a DaemonSet that reads annotated pods
+kubectl create secret generic featuretrace-api-key --from-literal=api-key=ftk_...
 helm install featuretrace-agent ./charts/featuretrace-agent \
   --set image.repository=<your-registry>/featuretrace-agent \
-  --set featuretrace.endpoint=featuretrace-ingest:50051
+  --set featuretrace.endpoint=acme.ingest.featuretrace.io:443 \
+  --set featuretrace.apiKeySecret=featuretrace-api-key
 ```
 
 ## What it keeps
@@ -163,6 +169,8 @@ The queue is memory. It rides out a backend outage, not a crash of FeatureTrace 
 | `FEATURETRACE_AGENT_UPSTREAM` | OTLP destination |
 | `FEATURETRACE_AGENT_HEADERS` | `name=value,name=value` sent to the upstream |
 | `FEATURETRACE_AGENT_ENDPOINT` | FeatureTrace ingest `host:port` |
+| `FEATURETRACE_AGENT_API_KEY` | FeatureTrace ingest API key (`ftk_...`) |
+| `FEATURETRACE_AGENT_INSECURE` | `true` to send to FeatureTrace without TLS (a local stack) |
 | `FEATURETRACE_AGENT_DOCKER` | `true` to tail labelled containers |
 | `FEATURETRACE_AGENT_KUBERNETES` | `true` to tail pod logs of this node |
 | `FEATURETRACE_AGENT_DRY_RUN` | `true` to export everything and only count drops |
@@ -195,9 +203,11 @@ The queue is memory. It rides out a backend outage, not a crash of FeatureTrace 
 
 ## FeatureTrace
 
-Set `featuretrace.endpoint` to `host:50051`. Kept logs are stored by the FeatureTrace platform and shown in its dashboard, grouped by product feature. `upstream` is optional: the same kept records can also be exported to an OTLP backend you already run, so the two can be compared. Spans go to that upstream only.
+Set `featuretrace.endpoint` to your tenant's ingest address, `<slug>.ingest.featuretrace.io:443`, and `featuretrace.api_key` (or `FEATURETRACE_AGENT_API_KEY`) to one of its API keys. The key goes with every call as gRPC metadata `authorization: Bearer ftk_...`. It works only at its own tenant's address: the same key sent to another tenant's host is refused. TLS is used for port 443 (or no port); `featuretrace.insecure: true` turns it off for a local stack. A connection without TLS to any other port works as before, with a warning when it carries a key to a host other than this machine. A refused key (`Unauthenticated`) or a suspended tenant (`PermissionDenied`) gives the batch up at once, like any refusal.
 
-`internals/ingestpb` is a copy of FeatureTrace's ingest contract. Change it together with FeatureTrace's `proto/v1/ingest.proto`.
+Kept spans and logs are stored by the FeatureTrace platform and shown in its dashboard, grouped by product feature. The records of one decision go in one call, so a trace is stored together. The decision (`featuretrace.reason`, `featuretrace.rule`) and the feature list (`featuretrace.features`) are sent as fields of the contract, not as attributes. `upstream` is optional: the same kept records can also be exported to an OTLP backend you already run, so the two can be compared.
+
+`internals/ingestpb` is a copy of FeatureTrace's ingest contract, v2. Change it together with FeatureTrace's `proto/v2/ingest.proto`. A backend that only serves v1 refuses the call (`Unimplemented`), and the batch is given up: upgrade the backend first.
 
 ## Development
 
