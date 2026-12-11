@@ -19,7 +19,7 @@ import (
 
 // Container log lines become OTLP log records on the way in, so the engine
 // and the OTLP destination see one shape. The FeatureTrace destination turns
-// kept records back into the rows its ingest API stores.
+// kept records and spans back into the rows its ingest API stores.
 
 const (
 	// OTLP ids are fixed-length bytes. A log line may carry any string as its
@@ -114,6 +114,101 @@ func recordFromLog(h heldLog) model.Record {
 	}
 	rec.Canonicalize()
 	return rec
+}
+
+// spanFromHeld flattens a kept span for the FeatureTrace ingest API. It
+// runs after the span was stamped, so the feature, the feature list and the
+// decision are in its attributes; the last two become fields.
+func spanFromHeld(h heldSpan) model.Span {
+	span := h.span
+	res := map[string]string{}
+	collectAttrs(res, h.resource.GetAttributes())
+	attrs := make(map[string]string, len(span.GetAttributes())+len(res))
+	collectAttrs(attrs, span.GetAttributes())
+	for k, v := range res {
+		attrs["resource."+k] = v
+	}
+
+	out := model.Span{
+		TraceID:       hexID(span.GetTraceId()),
+		SpanID:        hexID(span.GetSpanId()),
+		ParentSpanID:  hexID(span.GetParentSpanId()),
+		TraceState:    span.GetTraceState(),
+		Name:          span.GetName(),
+		Kind:          int32(span.GetKind()),
+		Start:         unixTime(span.GetStartTimeUnixNano()),
+		End:           unixTime(span.GetEndTimeUnixNano()),
+		StatusCode:    int32(span.GetStatus().GetCode()),
+		StatusMessage: span.GetStatus().GetMessage(),
+		Service:       first(res["service.name"], attrs["service.name"]),
+		Feature:       attrs[AttrFeature],
+		Features:      splitFeatures(attrs[AttrFeatures]),
+		SessionID:     first(attrs["session.id"], res["session.id"]),
+		KeepReason:    attrs[attrReason],
+		KeepRule:      attrs[attrRule],
+		ScopeName:     h.scope.GetName(),
+		ScopeVersion:  h.scope.GetVersion(),
+		Attributes:    attrs,
+	}
+	delete(attrs, AttrFeatures)
+	delete(attrs, attrReason)
+	delete(attrs, attrRule)
+
+	for _, ev := range span.GetEvents() {
+		evAttrs := map[string]string{}
+		collectAttrs(evAttrs, ev.GetAttributes())
+		out.Events = append(out.Events, model.SpanEvent{
+			Time:       unixTime(ev.GetTimeUnixNano()),
+			Name:       ev.GetName(),
+			Attributes: evAttrs,
+		})
+	}
+	for _, link := range span.GetLinks() {
+		linkAttrs := map[string]string{}
+		collectAttrs(linkAttrs, link.GetAttributes())
+		out.Links = append(out.Links, model.SpanLink{
+			TraceID:    hexID(link.GetTraceId()),
+			SpanID:     hexID(link.GetSpanId()),
+			TraceState: link.GetTraceState(),
+			Attributes: linkAttrs,
+		})
+	}
+	return out
+}
+
+// The decision stamps, as stampAttrs writes them.
+const (
+	attrReason = "featuretrace.reason"
+	attrRule   = "featuretrace.rule"
+)
+
+func unixTime(ns uint64) time.Time {
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, int64(ns)).UTC()
+}
+
+func splitFeatures(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	var out []string
+	for _, name := range strings.Split(raw, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func first(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func bodyString(v *commonv1.AnyValue) string {

@@ -55,6 +55,13 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            {{- if .Values.featuretrace.apiKeySecret }}
+            - name: FEATURETRACE_AGENT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.featuretrace.apiKeySecret }}
+                  key: api-key
+            {{- end }}
             {{- if .Values.headersSecret }}
             - name: FEATURETRACE_AGENT_HEADERS
               valueFrom:

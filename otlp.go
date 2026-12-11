@@ -319,9 +319,9 @@ func stampLog(rec *logsv1.LogRecord, result Result) {
 }
 
 func stampAttrs(result Result) []*commonv1.KeyValue {
-	out := []*commonv1.KeyValue{strAttr("featuretrace.reason", result.Reason)}
+	out := []*commonv1.KeyValue{strAttr(attrReason, result.Reason)}
 	if result.Rule != "" {
-		out = append(out, strAttr("featuretrace.rule", result.Rule))
+		out = append(out, strAttr(attrRule, result.Rule))
 	}
 	return out
 }

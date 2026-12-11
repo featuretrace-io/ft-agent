@@ -3,11 +3,15 @@
 Runs FeatureTrace Agent on a cluster. It reads the logs of the pods you choose, takes OTLP from your apps on 4317 and 4318, and sends what the policy keeps to the FeatureTrace backend.
 
 ```bash
+kubectl create secret generic featuretrace-api-key --from-literal=api-key=ftk_...
 helm install featuretrace-agent ./charts/featuretrace-agent \
   --set image.repository=<your-registry>/featuretrace-agent \
-  --set featuretrace.endpoint=featuretrace-ingest:50051 \
+  --set featuretrace.endpoint=acme.ingest.featuretrace.io:443 \
+  --set featuretrace.apiKeySecret=featuretrace-api-key \
   --set dryRun=true
 ```
+
+The endpoint and the API key are on your tenant's page in FeatureTrace. The key stays in the Secret, out of the values and the ConfigMap.
 
 Start with `dryRun=true`: everything is still exported, and `/stats` shows what the policy would remove.
 

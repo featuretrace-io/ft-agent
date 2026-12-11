@@ -92,9 +92,10 @@ type observation struct {
 	root    bool         // a span with no parent
 }
 
-// recordExporter is the FeatureTrace destination.
+// recordExporter is the FeatureTrace destination. One call carries the
+// spans and logs of one decision, so a trace's records travel together.
 type recordExporter interface {
-	Send(ctx context.Context, batch []model.Record) error
+	Send(ctx context.Context, logs []model.Record, spans []model.Span) error
 }
 
 // Engine takes OTLP traces and logs, and container log records, holds each
@@ -150,7 +151,13 @@ func NewEngine(cfg Config) (*Engine, error) {
 		e.otlpQueue = newExportQueue("otlp", cfg.ExportQueueMB<<20, e.client.Timeout, exportBackoffMin)
 	}
 	if cfg.FeatureTrace.Endpoint != "" {
-		exporter, err := output.NewGrpcExporter(cfg.FeatureTrace.Endpoint)
+		exporter, err := output.NewGrpcExporter(cfg.FeatureTrace.Endpoint, output.GrpcOptions{
+			APIKey:   cfg.FeatureTrace.APIKey,
+			Insecure: cfg.FeatureTrace.Insecure,
+		})
+		if cfg.FeatureTrace.APIKey == "" {
+			log.Printf("[featuretrace] no api_key: FeatureTrace refuses the batches unless its ingest runs without keys (INGEST_AUTH=off)")
+		}
 		if err != nil {
 			return nil, fmt.Errorf("featuretrace destination %q: %w", cfg.FeatureTrace.Endpoint, err)
 		}
@@ -697,16 +704,21 @@ func (p *Engine) send(spans []heldSpan, logs []heldLog) {
 			p.queueOTLP(signalURL(p.cfg.Upstream, "v1/logs"), req)
 		}
 	}
-	if p.featuretraceQueue != nil && len(logs) > 0 {
+	if p.featuretraceQueue != nil && (len(logs) > 0 || len(spans) > 0) {
 		recs := make([]model.Record, len(logs))
 		size := 0
 		for i, h := range logs {
 			recs[i] = recordFromLog(h)
 			size += h.size
 		}
+		kept := make([]model.Span, len(spans))
+		for i, h := range spans {
+			kept[i] = spanFromHeld(h)
+			size += h.size
+		}
 		exporter := p.featuretrace
 		p.featuretraceQueue.push(exportJob{size: size, send: func(ctx context.Context) error {
-			err := exporter.Send(ctx, recs)
+			err := exporter.Send(ctx, recs, kept)
 			if err != nil && output.Permanent(err) {
 				return permanentError{err}
 			}

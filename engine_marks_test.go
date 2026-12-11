@@ -15,10 +15,12 @@ type captureExporter struct {
 	engine *Engine
 	mu     sync.Mutex
 	got    []model.Record
+	spans  []model.Span
+	calls  int
 	fail   func() error // when set and non-nil, the attempt fails
 }
 
-func (c *captureExporter) Send(_ context.Context, batch []model.Record) error {
+func (c *captureExporter) Send(_ context.Context, logs []model.Record, spans []model.Span) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.fail != nil {
@@ -26,8 +28,17 @@ func (c *captureExporter) Send(_ context.Context, batch []model.Record) error {
 			return err
 		}
 	}
-	c.got = append(c.got, batch...)
+	c.got = append(c.got, logs...)
+	c.spans = append(c.spans, spans...)
+	c.calls++
 	return nil
+}
+
+func (c *captureExporter) sentSpans() []model.Span {
+	c.engine.waitExports(5 * time.Second)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]model.Span(nil), c.spans...)
 }
 
 func (c *captureExporter) records() []model.Record {
@@ -267,4 +278,11 @@ func TestFlushDecidesWhatIsStillHeld(t *testing.T) {
 	if len(out.records()) != 1 || out.records()[0].Body != "boom" {
 		t.Fatalf("got %+v", out.records())
 	}
+}
+
+func (c *captureExporter) callCount() int {
+	c.engine.waitExports(5 * time.Second)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls
 }

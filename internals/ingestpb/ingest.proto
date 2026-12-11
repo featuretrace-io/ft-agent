@@ -1,42 +1,130 @@
 syntax = "proto3";
 
-package featuretrace.ingest.v1;
+package featuretrace.ingest.v2;
 
-option go_package = "featuretrace.io/app/proto/v1;ingestv1";
+option go_package = "featuretrace.io/proto/v2;ingestv2";
 
-// IngestService receives log record batches from FeatureTrace agents.
+// IngestService receives what a FeatureTrace agent kept: spans and logs.
+//
+// v2 replaces v1's SendLogs. The backend serves both while agents upgrade.
+// FeatureTrace Agent carries a copy of this file in internals/ingestpb:
+// change both together.
 service IngestService {
-  // SendLogs accepts a batch of log records and acknowledges receipt.
-  rpc SendLogs(SendLogsRequest) returns (SendLogsResponse);
+  // Send accepts one batch of spans and logs. The agent puts the records of
+  // a decided trace in one batch, so a trace reaches storage together.
+  rpc Send(SendRequest) returns (SendResponse);
 }
 
-// LogRecord represents a single log entry sent by the agent.
+message SendRequest {
+  repeated LogRecord logs  = 1;
+  repeated Span      spans = 2;
+}
+
+message SendResponse {
+  int32 accepted_logs  = 1;
+  int32 accepted_spans = 2;
+  // Records that failed validation. They are dropped; retrying cannot help.
+  int32 rejected_logs  = 3;
+  int32 rejected_spans = 4;
+}
+
+// LogRecord is one kept log record.
 message LogRecord {
-  // Unix timestamp in nanoseconds.
-  int64  timestamp_ns = 1;
-  string message      = 2;
-  string level        = 3;
+  // Unix time in nanoseconds.
+  int64 timestamp_ns          = 1;
+  int64 observed_timestamp_ns = 2;
 
-  // Feature-aware observability fields.
-  string service  = 4;
-  string feature  = 5;
-  string trace_id = 6;
-  string span_id  = 7;
+  string message         = 3;
+  // debug, info, warn, error or fatal.
+  string level           = 4;
+  int32  severity_number = 5;
 
-  // Source tracking.
-  string source    = 8;
-  string container = 9;
+  string service = 6;
+  // The record's own feature. Names use dots between levels: checkout.payment.
+  string feature = 7;
+  // Every feature the record's trace touched, the trace's primary first.
+  // Empty when the trace touched only feature.
+  repeated string features = 8;
 
-  // Arbitrary key-value metadata attached by enrichment.
-  map<string, string> metadata = 10;
+  string trace_id   = 9;
+  string span_id    = 10;
+  // OpenTelemetry session.id, when the record has one.
+  string session_id = 11;
+
+  // Why the agent kept the record's trace (error, latency, attribute,
+  // sample, long_process; drop in a dry run) and the rule that decided.
+  string keep_reason = 12;
+  string keep_rule   = 13;
+
+  // stdout or stderr, and the container, for container logs.
+  string source    = 14;
+  string container = 15;
+
+  // Record attributes, and resource attributes prefixed "resource.".
+  map<string, string> metadata = 16;
 }
 
-message SendLogsRequest {
-  repeated LogRecord records = 1;
-}
+// Span is one kept span, flattened from OTLP.
+message Span {
+  string trace_id       = 1;
+  string span_id        = 2;
+  string parent_span_id = 3;
+  string trace_state    = 4;
 
-message SendLogsResponse {
-  // Number of records accepted by the backend.
-  int32 accepted = 1;
-}
+  string   name = 5;
+  SpanKind kind = 6;
 
+  // Unix time in nanoseconds.
+  int64 start_time_ns = 7;
+  int64 end_time_ns   = 8;
+
+  StatusCode status_code    = 9;
+  string     status_message = 10;
+
+  string service = 11;
+  string feature = 12;
+  // Every feature the span's trace touched, the primary first. Empty when
+  // the trace touched only feature.
+  repeated string features = 13;
+  string session_id = 14;
+
+  string keep_reason = 15;
+  string keep_rule   = 16;
+
+  string scope_name    = 17;
+  string scope_version = 18;
+
+  // Span attributes, and resource attributes prefixed "resource.".
+  map<string, string> attributes = 19;
+
+  repeated Event events = 20;
+  repeated Link  links  = 21;
+
+  enum SpanKind {
+    SPAN_KIND_UNSPECIFIED = 0;
+    SPAN_KIND_INTERNAL    = 1;
+    SPAN_KIND_SERVER      = 2;
+    SPAN_KIND_CLIENT      = 3;
+    SPAN_KIND_PRODUCER    = 4;
+    SPAN_KIND_CONSUMER    = 5;
+  }
+
+  enum StatusCode {
+    STATUS_CODE_UNSET = 0;
+    STATUS_CODE_OK    = 1;
+    STATUS_CODE_ERROR = 2;
+  }
+
+  message Event {
+    int64  time_ns = 1;
+    string name    = 2;
+    map<string, string> attributes = 3;
+  }
+
+  message Link {
+    string trace_id    = 1;
+    string span_id     = 2;
+    string trace_state = 3;
+    map<string, string> attributes = 4;
+  }
+}
