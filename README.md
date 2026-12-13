@@ -6,7 +6,7 @@ Errors, slow requests, and the attributes you name are kept. The rest is sampled
 
 | | |
 | --- | --- |
-| Sources | OTLP over HTTP (4318) and gRPC (4317). Logs of Docker containers. Logs of Kubernetes pods. |
+| Sources | OTLP over HTTP (4318; protobuf, or JSON with hex or base64 ids) and gRPC (4317). Logs of Docker containers. Logs of Kubernetes pods. |
 | Destination | The FeatureTrace ingest API (`featuretrace.endpoint`). |
 | Licence | Apache 2.0 |
 

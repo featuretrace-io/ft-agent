@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,9 +33,69 @@ func readExport(r *http.Request, msg proto.Message) error {
 		return err
 	}
 	if strings.Contains(r.Header.Get("Content-Type"), "json") {
+		body, err = hexIDsToBase64(body)
+		if err != nil {
+			return err
+		}
 		return protojson.Unmarshal(body, msg)
 	}
 	return proto.Unmarshal(body, msg)
+}
+
+// idFields are the OTLP fields that hold trace and span ids, in both JSON
+// spellings, with the byte length of each.
+var idFields = map[string]int{
+	"traceId": 16, "trace_id": 16,
+	"spanId": 8, "span_id": 8,
+	"parentSpanId": 8, "parent_span_id": 8,
+}
+
+// hexIDsToBase64 rewrites hex trace and span ids to base64. OTLP/JSON sends
+// ids as hex (the spec's one exception to the protobuf JSON mapping), and
+// that is what OpenTelemetry SDKs send; protojson reads bytes as base64. An
+// id that is not hex of the right length is left as it is, so base64 ids
+// still work.
+func hexIDsToBase64(body []byte) ([]byte, error) {
+	if !bytes.Contains(body, []byte("Id")) && !bytes.Contains(body, []byte("_id")) {
+		return body, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber() // keep 64-bit timestamps exact
+	var doc any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	if !rewriteIDs(doc) {
+		return body, nil
+	}
+	return json.Marshal(doc)
+}
+
+func rewriteIDs(v any) (changed bool) {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, child := range t {
+			if n, ok := idFields[k]; ok {
+				if s, ok := child.(string); ok && len(s) == 2*n {
+					if b, err := hex.DecodeString(s); err == nil {
+						t[k] = base64.StdEncoding.EncodeToString(b)
+						changed = true
+					}
+				}
+				continue
+			}
+			if rewriteIDs(child) {
+				changed = true
+			}
+		}
+	case []any:
+		for _, child := range t {
+			if rewriteIDs(child) {
+				changed = true
+			}
+		}
+	}
+	return changed
 }
 
 func readBody(r *http.Request) ([]byte, error) {
