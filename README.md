@@ -13,14 +13,14 @@ Errors, slow requests, and the attributes you name are kept. The rest is sampled
 ## Try it without losing anything
 
 ```bash
-docker build -t featuretrace-agent .
-
 docker run --rm -p 4317:4317 -p 4318:4318 \
   -e FEATURETRACE_AGENT_ENDPOINT=acme.ingest.featuretrace.io:443 \
   -e FEATURETRACE_AGENT_API_KEY=ftk_... \
   -e FEATURETRACE_AGENT_DRY_RUN=true \
-  featuretrace-agent
+  ghcr.io/featuretrace-io/ft-agent:0.1
 ```
+
+The image is public, for amd64 and arm64. `docker build -t featuretrace-agent .` builds the same thing from this repository.
 
 The endpoint and the API key are on your tenant's page in FeatureTrace; the key is shown once, when it is created.
 
@@ -47,12 +47,11 @@ docker run --rm -p 4317:4317 -p 4318:4318 \
   -e FEATURETRACE_AGENT_DOCKER=true \
   -e FEATURETRACE_AGENT_ENDPOINT=acme.ingest.featuretrace.io:443 \
   -e FEATURETRACE_AGENT_API_KEY=ftk_... \
-  featuretrace-agent
+  ghcr.io/featuretrace-io/ft-agent:0.1
 
 # Kubernetes: a DaemonSet that reads annotated pods
 kubectl create secret generic featuretrace-api-key --from-literal=api-key=ftk_...
 helm install featuretrace-agent ./charts/featuretrace-agent \
-  --set image.repository=<your-registry>/featuretrace-agent \
   --set featuretrace.endpoint=acme.ingest.featuretrace.io:443 \
   --set featuretrace.apiKeySecret=featuretrace-api-key
 ```
@@ -228,4 +227,4 @@ go run ./cmd/featuretrace-agent config.yaml
 | `metrics.go` | `/metrics` |
 | `charts/featuretrace-agent` | Helm chart |
 
-Releases: pushing a tag `v*` builds the image for amd64 and arm64 and publishes it to `ghcr.io/<owner>/<repo>` (`.github/workflows/release.yml`).
+Releases: pushing a tag `v*` builds the image for amd64 and arm64 and publishes it to `ghcr.io/featuretrace-io/ft-agent` (`.github/workflows/release.yml`).

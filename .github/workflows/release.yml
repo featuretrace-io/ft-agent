@@ -3,8 +3,10 @@
 #   git tag v0.1.0 && git push origin v0.1.0
 #
 # The image goes to GitHub's registry under this repository's name,
-# ghcr.io/<owner>/<repo>, tagged with the version and "latest". Make the
-# package public once, in the repository's Packages settings.
+# ghcr.io/featuretrace-io/ft-agent, tagged 0.1.0, 0.1 and "latest",
+# for amd64 and arm64. After the first release, make the package public once:
+# github.com/orgs/featuretrace-io/packages > ft-agent > Package
+# settings > Change visibility.
 name: release
 
 on:

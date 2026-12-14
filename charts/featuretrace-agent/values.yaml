@@ -3,13 +3,12 @@
 # The smallest useful install: pod logs of every node in, FeatureTrace out.
 #
 #   helm install featuretrace-agent ./charts/featuretrace-agent \
-#     --set image.repository=ghcr.io/<owner>/featuretrace-agent \
 #     --set featuretrace.endpoint=acme.ingest.featuretrace.io:443 \
 #     --set featuretrace.apiKeySecret=featuretrace-api-key
 
 image:
-  # Required. The release workflow publishes to ghcr.io/<owner>/<repo>.
-  repository: ""
+  # The public image the release workflow publishes.
+  repository: ghcr.io/featuretrace-io/ft-agent
   # Defaults to the chart's appVersion.
   tag: ""
   pullPolicy: IfNotPresent
