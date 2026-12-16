@@ -64,6 +64,9 @@ func (p *Engine) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	metric("featuretrace_agent_export_errors_total", "counter", "Batches given up: refused by the destination, or pushed out of a full queue.")
 	value("featuretrace_agent_export_errors_total", "", float64(s.ExportErrors))
 
+	metric("featuretrace_agent_policy_version", "gauge", "FeatureTrace version of the running policy; 0 when it is the config file's.")
+	value("featuretrace_agent_policy_version", fmt.Sprintf(`source=%q`, s.PolicySource), float64(s.PolicyVersion))
+
 	dryRun := 0.0
 	if s.DryRun {
 		dryRun = 1

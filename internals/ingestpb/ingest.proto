@@ -13,6 +13,107 @@ service IngestService {
   // Send accepts one batch of spans and logs. The agent puts the records of
   // a decided trace in one batch, so a trace reaches storage together.
   rpc Send(SendRequest) returns (SendResponse);
+
+  // SendMetrics accepts the counters the agent measured before sampling,
+  // as deltas over one interval (roadmap 06). They count every trace, kept
+  // or dropped, so health does not depend on the policy.
+  rpc SendMetrics(SendMetricsRequest) returns (SendMetricsResponse);
+
+  // GetPolicy is the agent's pull of its tenant's sampling policy (roadmap
+  // 03). The agent sends the version it runs; the answer carries the rules
+  // only when a newer version exists. The call also reports the agent, for
+  // the fleet view.
+  rpc GetPolicy(GetPolicyRequest) returns (GetPolicyResponse);
+}
+
+// ── Metrics ─────────────────────────────────────────────────────────
+
+message SendMetricsRequest {
+  repeated MetricPoint points = 1;
+}
+
+message SendMetricsResponse {
+  int32 accepted = 1;
+  // Points that failed validation (unknown metric, bad labels). Dropped.
+  int32 rejected = 2;
+}
+
+// MetricPoint is one series over one interval. Counters are deltas, not
+// running totals, so a restart is not a reset and sums need no care.
+message MetricPoint {
+  // requests, errors, duration_ms (a histogram), traces_kept,
+  // traces_dropped.
+  string metric = 1;
+  // Start of the interval, Unix nanoseconds, and its length.
+  int64  start_time_ns = 2;
+  uint32 interval_s    = 3;
+
+  string feature = 4;
+  // service, route, status_class (requests), rule (traces_*). The agent
+  // folds high-cardinality values before they get here.
+  map<string, string> labels = 5;
+
+  // Counters: the delta. Histograms: the number of observations.
+  double value = 6;
+
+  // Histograms only: counts per bucket of the metric's fixed boundaries
+  // (the last bucket is everything above the last boundary), and the sum of
+  // the observations.
+  repeated uint64 bucket_counts = 7;
+  double sum = 8;
+
+  // Up to 5 trace ids of kept traces in this series and interval, errors
+  // and slow traces first, so a chart point opens a real trace.
+  repeated string exemplar_trace_ids = 9;
+}
+
+// ── Policies ────────────────────────────────────────────────────────
+
+message GetPolicyRequest {
+  // The version the agent runs from the backend, 0 for none (its own file).
+  uint64 known_version = 1;
+  AgentInfo agent = 2;
+}
+
+message GetPolicyResponse {
+  // The tenant's current version; 0 when the tenant has none, and the agent
+  // keeps its own file.
+  uint64 version = 1;
+  // False when version is the one the agent sent: rules is then empty.
+  bool changed = 2;
+  repeated PolicyRule rules = 3;
+  // Seconds until the next pull.
+  uint32 poll_interval_s = 4;
+}
+
+// AgentInfo is what the fleet view shows about one agent.
+message AgentInfo {
+  // Stable for the agent process: the host name and a start id.
+  string id       = 1;
+  string version  = 2;
+  string hostname = 3;
+  map<string, string> labels = 4;
+  // Where the running policy came from: file, backend or cache, and its
+  // backend version when it came from the backend.
+  string policy_source  = 5;
+  uint64 policy_version = 6;
+  bool   dry_run        = 7;
+  int64  started_at_ns  = 8;
+}
+
+// PolicyRule is one rule of the agent's tail policy. Rules are tried in
+// order and the first match keeps the trace; what is left is dropped.
+message PolicyRule {
+  string name = 1;
+  // error, latency, attribute or sample.
+  string type = 2;
+  // latency: keep traces at least this long.
+  uint32 threshold_ms = 3;
+  // attribute: the key, and the values that match (any value when empty).
+  string key = 4;
+  repeated string values = 5;
+  // sample: the share kept, 0 to 1.
+  double rate = 6;
 }
 
 message SendRequest {

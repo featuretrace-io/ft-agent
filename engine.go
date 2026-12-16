@@ -9,16 +9,20 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 
+	pb "featuretrace.io/agent/internals/ingestpb"
 	"featuretrace.io/agent/internals/input"
 	"featuretrace.io/agent/internals/model"
 	"featuretrace.io/agent/internals/output"
@@ -57,6 +61,11 @@ type Stats struct {
 	// or not, by the layer that named its feature: explicit, propagated,
 	// rule, or none.
 	RecordsByFeatureSource map[string]int64 `json:"records_by_feature_source"`
+	// The running policy: where it came from (file, backend, cache) and
+	// its FeatureTrace version (0 for the file's).
+	PolicySource  string `json:"policy_source"`
+	PolicyVersion uint64 `json:"policy_version"`
+	AgentID       string `json:"agent_id"`
 }
 
 type verdict struct {
@@ -98,6 +107,11 @@ type recordExporter interface {
 	Send(ctx context.Context, logs []model.Record, spans []model.Span) error
 }
 
+// metricsExporter sends the pre-sampling metrics of one interval.
+type metricsExporter interface {
+	SendMetrics(ctx context.Context, points []*pb.MetricPoint) error
+}
+
 // Engine takes OTLP traces and logs, and container log records, holds each
 // trace until it can be judged, and exports what the policy keeps.
 //
@@ -113,6 +127,20 @@ type Engine struct {
 	otlpQueue         *exportQueue
 	featuretraceQueue *exportQueue
 	featuretrace      recordExporter
+	metrics           metricsExporter
+	policies          policyClient
+
+	// red counts entry spans and decided traces before sampling; nil when
+	// metrics are off or there is no FeatureTrace destination.
+	red *redAggregator
+	// metricsOff: the backend does not take metrics (Unimplemented).
+	metricsOff atomic.Bool
+	// The policy running now and where it came from (file, backend, cache).
+	filePolicy    Policy
+	policySource  string
+	policyVersion uint64
+	agentID       string
+	startedAt     time.Time
 
 	mu        sync.Mutex
 	traces    map[string]*pending
@@ -145,7 +173,11 @@ func NewEngine(cfg Config) (*Engine, error) {
 			DroppedByReason:        map[string]int64{},
 			RecordsByFeatureSource: map[string]int64{},
 		},
-		now: time.Now,
+		now:          time.Now,
+		filePolicy:   cfg.Policy,
+		policySource: PolicySourceFile,
+		agentID:      newAgentID(),
+		startedAt:    time.Now(),
 	}
 	if cfg.Upstream != "" {
 		e.otlpQueue = newExportQueue("otlp", cfg.ExportQueueMB<<20, e.client.Timeout, exportBackoffMin)
@@ -169,6 +201,13 @@ func NewEngine(cfg Config) (*Engine, error) {
 func (p *Engine) setFeatureTrace(exporter recordExporter) {
 	p.featuretrace = exporter
 	p.featuretraceQueue = newExportQueue("featuretrace", p.cfg.ExportQueueMB<<20, p.cfg.FeatureTrace.Timeout, exportBackoffMin)
+	if m, ok := exporter.(metricsExporter); ok && p.cfg.Metrics.On() {
+		p.metrics = m
+		p.red = newRedAggregator(time.Now(), p.cfg.Metrics.MaxSeries)
+	}
+	if c, ok := exporter.(policyClient); ok && p.cfg.FeatureTrace.Pulls() {
+		p.policies = c
+	}
 }
 
 // Run starts the OTLP servers, the decision loop, and the container log
@@ -220,6 +259,29 @@ func (p *Engine) Run(ctx context.Context) error {
 			}
 		}
 	}()
+	if p.red != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ticker := time.NewTicker(p.cfg.Metrics.Interval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					p.FlushMetrics(p.now())
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+	if p.policies != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p.pullPolicies(ctx)
+		}()
+	}
 	for name, source := range p.logSources() {
 		wg.Add(1)
 		go func() {
@@ -240,6 +302,7 @@ func (p *Engine) Run(ctx context.Context) error {
 	stopGRPC(grpcServer, shutdownCtx)
 	wg.Wait()
 	p.Flush(p.now())
+	p.FlushMetrics(p.now())
 	if !p.waitExports(shutdownDrain) {
 		s := p.Snapshot()
 		log.Printf("featuretrace-agent stopped with %d batches (%d bytes) still queued for export", s.ExportQueueBatches, s.ExportQueueBytes)
@@ -499,6 +562,7 @@ func (p *Engine) Snapshot() Stats {
 	defer p.mu.Unlock()
 	out := p.stats
 	out.TracesBuffered = len(p.traces)
+	out.PolicySource, out.PolicyVersion, out.AgentID = p.policySource, p.policyVersion, p.agentID
 	if decided := out.BytesKept + out.BytesDropped; decided > 0 {
 		out.BytesSavedRatio = float64(out.BytesDropped) / float64(decided)
 	}
@@ -650,9 +714,31 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 		size += int64(logs[i].size)
 	}
 	exported := v.keep || p.cfg.DryRun
+	traceID := ""
+	if len(spans) > 0 {
+		traceID = traceIDOfSpan(spans[0].span)
+	} else if len(logs) > 0 {
+		traceID = traceIDOfLog(logs[0].record)
+	}
+	if p.redOn() && countTrace {
+		exemplar := ""
+		if exported {
+			exemplar = traceID
+		}
+		p.red.observeTrace(v.features.primary.name, v.keep, v.result.Rule, exemplar, v.result.Reason == ReasonError)
+	}
+	// A late span (countTrace false) arrives without the rest of its trace:
+	// only a root counts as an edge then.
+	var held map[string]bool
+	if p.redOn() && countTrace {
+		held = spanIDs(spans)
+	}
 	for i := range spans {
 		m := v.features.forRecord(spans[i].own)
 		p.countFeatureSource(m)
+		if p.redOn() && isEntry(spans[i].span) {
+			p.observeRequest(spans[i], m.name, traceID, exported, isEdge(spans[i].span, held))
+		}
 		if exported {
 			span := spans[i].span
 			span.Attributes = stampFeature(span.Attributes, m, v.features.all)
@@ -691,6 +777,67 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 	p.stats.LogsDropped += int64(len(logs))
 	p.stats.BytesDropped += size
 	p.stats.DroppedByReason[v.result.Reason]++
+}
+
+// observeRequest counts one entry span in the RED metrics.
+func (p *Engine) observeRequest(h heldSpan, feature, traceID string, exported, edge bool) {
+	attrs := map[string]string{}
+	collectAttrs(attrs, h.span.GetAttributes())
+	res := map[string]string{}
+	collectAttrs(res, h.resource.GetAttributes())
+	class, failed := statusOf(h.span, attrs)
+	r := request{
+		feature:     feature,
+		service:     first(res["service.name"], attrs["service.name"]),
+		route:       routeOf(h.span.GetName(), attrs),
+		statusClass: class,
+		failed:      failed,
+		edge:        edge,
+		durationMs:  spanDurationMs(h.span),
+	}
+	if exported {
+		r.traceID = traceID
+	}
+	p.red.observeRequest(r)
+}
+
+// redOn: health metrics are counted (a FeatureTrace destination that
+// takes them).
+func (p *Engine) redOn() bool {
+	return p.red != nil && !p.metricsOff.Load()
+}
+
+// FlushMetrics sends the metrics counted since the last flush, as deltas.
+func (p *Engine) FlushMetrics(now time.Time) {
+	if !p.redOn() {
+		return
+	}
+	p.mu.Lock()
+	points := p.red.flush(now)
+	folded := p.red.folded
+	p.red.folded = 0
+	p.mu.Unlock()
+	if folded > 0 {
+		log.Printf("featuretrace-agent metrics: %d series folded into route %s (metrics.max_series %d)", folded, otherRoute, p.cfg.Metrics.MaxSeries)
+	}
+	if len(points) == 0 {
+		return
+	}
+	size := 0
+	for _, pt := range points {
+		size += proto.Size(pt)
+	}
+	exporter := p.metrics
+	p.featuretraceQueue.push(exportJob{size: size, send: func(ctx context.Context) error {
+		err := exporter.SendMetrics(ctx, points)
+		if status.Code(err) == codes.Unimplemented && p.metricsOff.CompareAndSwap(false, true) {
+			log.Printf("featuretrace-agent: this FeatureTrace backend does not take metrics; no longer counting them")
+		}
+		if err != nil && output.Permanent(err) {
+			return permanentError{err}
+		}
+		return err
+	}})
 }
 
 // send hands what was kept to the queue of each destination. It does not

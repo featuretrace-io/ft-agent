@@ -56,10 +56,35 @@ upstream: ""
 #   endpoint: "acme.ingest.featuretrace.io:443"
 #   api_key: "ftk_..."            # or FEATURETRACE_AGENT_API_KEY
 #   insecure: false               # true: no TLS, for a local stack only
+#   # Every 30 s the agent asks FeatureTrace for your workspace's sampling
+#   # policy. When the workspace has one, it replaces the policies at the
+#   # end of this file at once (no restart) until it is removed there.
+#   policy_pull: true             # FEATURETRACE_AGENT_POLICY_PULL
+#   # The last policy from FeatureTrace, kept so a restart while
+#   # FeatureTrace is unreachable starts with it. Empty: no cache.
+#   policy_cache: /var/lib/featuretrace-agent/policy.json
 
 # Memory, per destination, for batches waiting on a slow or unreachable
 # destination. Past it the oldest waiting batch is given up.
 export_queue_mb: 64
+
+# ── Metrics ──────────────────────────────────────────────────────────
+
+# Counted from every span before the keep or drop decision, and sent to
+# FeatureTrace as deltas: requests, errors and a duration histogram per
+# feature, service and route (server, consumer and root spans), and traces
+# kept and dropped per feature and rule. Health in FeatureTrace comes from
+# these, so it stays right whatever the policy drops.
+metrics:
+  enabled: true                   # FEATURETRACE_AGENT_METRICS=false to stop
+  interval: 15s
+  # Series per interval. Past it, new routes are folded into "__other__".
+  max_series: 2000
+
+# Shown next to this agent in FeatureTrace's fleet view.
+# labels:                         # or FEATURETRACE_AGENT_LABELS=env=prod,cluster=eu-1
+#   env: prod
+#   cluster: eu-1
 
 # ── Features ─────────────────────────────────────────────────────────
 
@@ -97,6 +122,7 @@ finish_grace: 1s     # quiet time after a finish mark before deciding
 max_traces: 10000
 
 # Tried in order. The first match is kept. The sample rule is the remainder.
+# A policy managed in FeatureTrace (featuretrace.policy_pull) replaces these.
 policies:
   - name: errors
     type: error

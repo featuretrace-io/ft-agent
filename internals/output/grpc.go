@@ -251,3 +251,21 @@ func splitList(raw string) []string {
 	}
 	return out
 }
+
+// SendMetrics sends one interval of pre-sampling metrics (contract v2).
+// Like Send, it makes one attempt; the caller queues and retries.
+func (g *GrpcExporter) SendMetrics(ctx context.Context, points []*pb.MetricPoint) error {
+	resp, err := g.IngestClient.SendMetrics(ctx, &pb.SendMetricsRequest{Points: points})
+	if err != nil {
+		return err
+	}
+	if resp.GetRejected() > 0 {
+		log.Printf("[exporter] the backend rejected %d metric points as invalid", resp.GetRejected())
+	}
+	return nil
+}
+
+// GetPolicy asks for the tenant's sampling policy (contract v2).
+func (g *GrpcExporter) GetPolicy(ctx context.Context, req *pb.GetPolicyRequest) (*pb.GetPolicyResponse, error) {
+	return g.IngestClient.GetPolicy(ctx, req)
+}

@@ -19,7 +19,9 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	IngestService_Send_FullMethodName = "/featuretrace.ingest.v2.IngestService/Send"
+	IngestService_Send_FullMethodName        = "/featuretrace.ingest.v2.IngestService/Send"
+	IngestService_SendMetrics_FullMethodName = "/featuretrace.ingest.v2.IngestService/SendMetrics"
+	IngestService_GetPolicy_FullMethodName   = "/featuretrace.ingest.v2.IngestService/GetPolicy"
 )
 
 // IngestServiceClient is the client API for IngestService service.
@@ -35,6 +37,15 @@ type IngestServiceClient interface {
 	// Send accepts one batch of spans and logs. The agent puts the records of
 	// a decided trace in one batch, so a trace reaches storage together.
 	Send(ctx context.Context, in *SendRequest, opts ...grpc.CallOption) (*SendResponse, error)
+	// SendMetrics accepts the counters the agent measured before sampling,
+	// as deltas over one interval (roadmap 06). They count every trace, kept
+	// or dropped, so health does not depend on the policy.
+	SendMetrics(ctx context.Context, in *SendMetricsRequest, opts ...grpc.CallOption) (*SendMetricsResponse, error)
+	// GetPolicy is the agent's pull of its tenant's sampling policy (roadmap
+	// 03). The agent sends the version it runs; the answer carries the rules
+	// only when a newer version exists. The call also reports the agent, for
+	// the fleet view.
+	GetPolicy(ctx context.Context, in *GetPolicyRequest, opts ...grpc.CallOption) (*GetPolicyResponse, error)
 }
 
 type ingestServiceClient struct {
@@ -55,6 +66,26 @@ func (c *ingestServiceClient) Send(ctx context.Context, in *SendRequest, opts ..
 	return out, nil
 }
 
+func (c *ingestServiceClient) SendMetrics(ctx context.Context, in *SendMetricsRequest, opts ...grpc.CallOption) (*SendMetricsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SendMetricsResponse)
+	err := c.cc.Invoke(ctx, IngestService_SendMetrics_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *ingestServiceClient) GetPolicy(ctx context.Context, in *GetPolicyRequest, opts ...grpc.CallOption) (*GetPolicyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetPolicyResponse)
+	err := c.cc.Invoke(ctx, IngestService_GetPolicy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // IngestServiceServer is the server API for IngestService service.
 // All implementations must embed UnimplementedIngestServiceServer
 // for forward compatibility.
@@ -68,6 +99,15 @@ type IngestServiceServer interface {
 	// Send accepts one batch of spans and logs. The agent puts the records of
 	// a decided trace in one batch, so a trace reaches storage together.
 	Send(context.Context, *SendRequest) (*SendResponse, error)
+	// SendMetrics accepts the counters the agent measured before sampling,
+	// as deltas over one interval (roadmap 06). They count every trace, kept
+	// or dropped, so health does not depend on the policy.
+	SendMetrics(context.Context, *SendMetricsRequest) (*SendMetricsResponse, error)
+	// GetPolicy is the agent's pull of its tenant's sampling policy (roadmap
+	// 03). The agent sends the version it runs; the answer carries the rules
+	// only when a newer version exists. The call also reports the agent, for
+	// the fleet view.
+	GetPolicy(context.Context, *GetPolicyRequest) (*GetPolicyResponse, error)
 	mustEmbedUnimplementedIngestServiceServer()
 }
 
@@ -80,6 +120,12 @@ type UnimplementedIngestServiceServer struct{}
 
 func (UnimplementedIngestServiceServer) Send(context.Context, *SendRequest) (*SendResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Send not implemented")
+}
+func (UnimplementedIngestServiceServer) SendMetrics(context.Context, *SendMetricsRequest) (*SendMetricsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SendMetrics not implemented")
+}
+func (UnimplementedIngestServiceServer) GetPolicy(context.Context, *GetPolicyRequest) (*GetPolicyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPolicy not implemented")
 }
 func (UnimplementedIngestServiceServer) mustEmbedUnimplementedIngestServiceServer() {}
 func (UnimplementedIngestServiceServer) testEmbeddedByValue()                       {}
@@ -120,6 +166,42 @@ func _IngestService_Send_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IngestService_SendMetrics_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SendMetricsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IngestServiceServer).SendMetrics(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IngestService_SendMetrics_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IngestServiceServer).SendMetrics(ctx, req.(*SendMetricsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _IngestService_GetPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPolicyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IngestServiceServer).GetPolicy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IngestService_GetPolicy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IngestServiceServer).GetPolicy(ctx, req.(*GetPolicyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // IngestService_ServiceDesc is the grpc.ServiceDesc for IngestService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -130,6 +212,14 @@ var IngestService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Send",
 			Handler:    _IngestService_Send_Handler,
+		},
+		{
+			MethodName: "SendMetrics",
+			Handler:    _IngestService_SendMetrics_Handler,
+		},
+		{
+			MethodName: "GetPolicy",
+			Handler:    _IngestService_GetPolicy_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -46,8 +46,33 @@ type Config struct {
 	// across a trace, and rules for traffic that names none.
 	Features FeatureConfig `yaml:"features"`
 
+	// Metrics are counted from every span before the keep or drop
+	// decision, and sent to FeatureTrace.
+	Metrics MetricsConfig `yaml:"metrics"`
+
+	// Labels describe this agent in FeatureTrace's fleet view, such as
+	// env: prod or cluster: eu-1.
+	Labels map[string]string `yaml:"labels"`
+
 	Policy Policy `yaml:",inline"`
 }
+
+// MetricsConfig controls the RED metrics measured before sampling: requests,
+// errors and a duration histogram per feature, service and route, and the
+// traces kept and dropped per feature and rule. They make health correct
+// whatever the policy keeps.
+type MetricsConfig struct {
+	// Enabled is true unless set to false.
+	Enabled *bool `yaml:"enabled"`
+	// Interval between flushes; each flush sends the deltas since the last.
+	Interval time.Duration `yaml:"interval"`
+	// MaxSeries caps the series of one interval. Past it, new routes are
+	// folded into the route "__other__".
+	MaxSeries int `yaml:"max_series"`
+}
+
+// On reports whether metrics are measured and sent.
+func (m MetricsConfig) On() bool { return m.Enabled == nil || *m.Enabled }
 
 // DockerConfig controls the container log source. Only containers labelled
 // featuretrace.io/enabled=true (or feature-trace.enabled=true) are tailed.
@@ -84,6 +109,19 @@ type FeatureTraceConfig struct {
 	// Insecure sends without TLS, also to port 443. For a local stack.
 	Insecure bool          `yaml:"insecure"`
 	Timeout  time.Duration `yaml:"timeout"`
+	// PolicyPull asks FeatureTrace for the tenant's sampling policy every
+	// 30 s. When the tenant has one, it replaces the policies of this file
+	// until it is removed. On unless set to false.
+	PolicyPull *bool `yaml:"policy_pull"`
+	// PolicyCache is a file where the last policy from FeatureTrace is
+	// kept, so the agent starts with it while FeatureTrace is unreachable.
+	// Empty: no cache.
+	PolicyCache string `yaml:"policy_cache"`
+}
+
+// Pulls reports whether the agent pulls its policy from FeatureTrace.
+func (f FeatureTraceConfig) Pulls() bool {
+	return f.Endpoint != "" && (f.PolicyPull == nil || *f.PolicyPull)
 }
 
 const (
@@ -93,6 +131,8 @@ const (
 	defaultDecisionWait = 10 * time.Second
 	defaultFinishGrace  = time.Second
 	defaultMaxTraces    = 10_000
+	defaultMetricsEvery = 15 * time.Second
+	defaultMaxSeries    = 2000
 )
 
 // DefaultConfig is the safe policy: keep errors, keep slow traces, sample the rest.
@@ -127,6 +167,15 @@ func (cfg *Config) applyDefaults() {
 	if cfg.FeatureTrace.Timeout <= 0 {
 		cfg.FeatureTrace.Timeout = 5 * time.Second
 	}
+	if cfg.Metrics.Interval <= 0 {
+		cfg.Metrics.Interval = defaultMetricsEvery
+	}
+	if cfg.Metrics.Interval < time.Second {
+		cfg.Metrics.Interval = time.Second
+	}
+	if cfg.Metrics.MaxSeries <= 0 {
+		cfg.Metrics.MaxSeries = defaultMaxSeries
+	}
 }
 
 // Load reads YAML from path, FEATURETRACE_AGENT_CONFIG, or ./featuretrace-agent.yaml.
@@ -143,6 +192,10 @@ func (cfg *Config) applyDefaults() {
 //	FEATURETRACE_AGENT_DOCKER        true to tail labelled containers
 //	FEATURETRACE_AGENT_KUBERNETES    true to tail pod logs on this node
 //	FEATURETRACE_AGENT_DRY_RUN       true to export everything and only count
+//	FEATURETRACE_AGENT_METRICS       false to stop sending pre-sampling metrics
+//	FEATURETRACE_AGENT_POLICY_PULL   false to keep this file's policies only
+//	FEATURETRACE_AGENT_POLICY_CACHE  file for the last policy from FeatureTrace
+//	FEATURETRACE_AGENT_LABELS        name=value,name=value shown in the fleet view
 func Load(path string) (Config, error) {
 	cfg := DefaultConfig()
 	if path == "" {
@@ -211,7 +264,40 @@ func Load(path string) (Config, error) {
 	if err := envBool("FEATURETRACE_AGENT_DRY_RUN", &cfg.DryRun); err != nil {
 		return Config{}, err
 	}
+	if err := envOptBool("FEATURETRACE_AGENT_METRICS", &cfg.Metrics.Enabled); err != nil {
+		return Config{}, err
+	}
+	if err := envOptBool("FEATURETRACE_AGENT_POLICY_PULL", &cfg.FeatureTrace.PolicyPull); err != nil {
+		return Config{}, err
+	}
+	if v := os.Getenv("FEATURETRACE_AGENT_POLICY_CACHE"); v != "" {
+		cfg.FeatureTrace.PolicyCache = v
+	}
+	if v := os.Getenv("FEATURETRACE_AGENT_LABELS"); v != "" {
+		if cfg.Labels == nil {
+			cfg.Labels = map[string]string{}
+		}
+		for _, pair := range strings.Split(v, ",") {
+			name, value, ok := strings.Cut(pair, "=")
+			if !ok || strings.TrimSpace(name) == "" {
+				return Config{}, fmt.Errorf("FEATURETRACE_AGENT_LABELS: %q is not name=value", pair)
+			}
+			cfg.Labels[strings.TrimSpace(name)] = strings.TrimSpace(value)
+		}
+	}
 	return cfg, nil
+}
+
+func envOptBool(name string, dst **bool) error {
+	if os.Getenv(name) == "" {
+		return nil
+	}
+	var b bool
+	if err := envBool(name, &b); err != nil {
+		return err
+	}
+	*dst = &b
+	return nil
 }
 
 func envBool(name string, dst *bool) error {

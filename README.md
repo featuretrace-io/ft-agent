@@ -87,6 +87,25 @@ Kept spans and logs are stamped `featuretrace.reason` and `featuretrace.rule`, s
 
 An `attribute` rule on `featuretrace.feature` (or `feature`) sees the trace's feature after propagation, so it keeps the whole trace, including services that never set the feature themselves.
 
+## Health before sampling
+
+With a FeatureTrace destination, the agent also counts every request before the policy decides, kept or dropped, and sends the counts every `metrics.interval` (15s):
+
+| Metric | Labels |
+| --- | --- |
+| `requests` | feature, service, route, status class, edge |
+| `errors` | feature, service, route, edge |
+| `duration_ms` | the same, as a histogram (5 ms to 60 s), with up to five example trace ids |
+| `traces_kept`, `traces_dropped` | feature, rule |
+
+A request is a server or consumer span (or a root span). `edge` marks one whose caller this agent does not see: where the request came in. A checkout that crosses four services is four requests, one per service, and one edge, so FeatureTrace counts it once for the feature. Error rate and latency in FeatureTrace come from these, so they do not move when the policy drops more. Routes come from `http.route`, else the span name with ids folded to `{id}`; past `metrics.max_series` series per interval, new routes are folded into `__other__`. `metrics.enabled: false` stops it.
+
+## Policy from FeatureTrace
+
+With a FeatureTrace destination, the agent asks for its workspace's policy every 30 seconds (`featuretrace.policy_pull`, on by default). When the workspace has one, it replaces the file's `policies` at once, without a restart; when the workspace removes it, the file's policies come back. A policy the agent cannot run is refused and the current one kept. The last policy from FeatureTrace is written to `featuretrace.policy_cache`, so a restart while FeatureTrace is unreachable starts with it.
+
+Each pull also reports the agent (id, version, host, `labels`, the policy version it runs, dry run) for FeatureTrace's fleet view. `/stats` shows `policy_source` (`file`, `backend` or `cache`) and `policy_version`.
+
 ## Features
 
 FeatureTrace groups everything by product feature: checkout, search, login. Every span and log record the agent exports carries `featuretrace.feature`. It comes from the first of these layers that has a value:
@@ -152,7 +171,7 @@ The queue is memory. It rides out a backend outage, not a crash of FeatureTrace 
 
 | Endpoint | |
 | --- | --- |
-| `GET /stats` | JSON: traces, spans, logs and bytes kept and dropped, by reason; `bytes_saved_ratio`; the export queue |
+| `GET /stats` | JSON: traces, spans, logs and bytes kept and dropped, by reason; `bytes_saved_ratio`; the export queue; the policy running (`policy_source`, `policy_version`) and `agent_id` |
 | `GET /metrics` | The same counters for Prometheus |
 | `GET /health` | `{"status":"ok"}` |
 
@@ -173,6 +192,10 @@ The queue is memory. It rides out a backend outage, not a crash of FeatureTrace 
 | `FEATURETRACE_AGENT_DOCKER` | `true` to tail labelled containers |
 | `FEATURETRACE_AGENT_KUBERNETES` | `true` to tail pod logs of this node |
 | `FEATURETRACE_AGENT_DRY_RUN` | `true` to export everything and only count drops |
+| `FEATURETRACE_AGENT_METRICS` | `false` to stop sending health metrics to FeatureTrace |
+| `FEATURETRACE_AGENT_POLICY_PULL` | `false` to run only the file's policies |
+| `FEATURETRACE_AGENT_POLICY_CACHE` | file for the last policy from FeatureTrace |
+| `FEATURETRACE_AGENT_LABELS` | `name=value,name=value` shown in FeatureTrace's fleet view |
 
 `FEATURETRACE_AGENT_UPSTREAM` is the comparison sidecar: the same kept records, beside a backend you already run. It is off unless you set it.
 
@@ -206,7 +229,7 @@ Set `featuretrace.endpoint` to your tenant's ingest address, `<slug>.ingest.feat
 
 Kept spans and logs are stored by the FeatureTrace platform and shown in its dashboard, grouped by product feature. The records of one decision go in one call, so a trace is stored together. The decision (`featuretrace.reason`, `featuretrace.rule`) and the feature list (`featuretrace.features`) are sent as fields of the contract, not as attributes. `upstream` is optional: the same kept records can also be exported to an OTLP backend you already run, so the two can be compared.
 
-`internals/ingestpb` is a copy of FeatureTrace's ingest contract, v2. Change it together with FeatureTrace's `proto/v2/ingest.proto`. A backend that only serves v1 refuses the call (`Unimplemented`), and the batch is given up: upgrade the backend first.
+`internals/ingestpb` is a copy of FeatureTrace's ingest contract, v2. Change it together with FeatureTrace's `proto/v2/ingest.proto`. A backend that only serves v1 refuses the call (`Unimplemented`), and the batch is given up: upgrade the backend first. A backend without `GetPolicy` or `SendMetrics` answers `Unimplemented` too: the agent then runs its file's policies and stops sending metrics.
 
 ## Development
 
@@ -225,6 +248,10 @@ go run ./cmd/featuretrace-agent config.yaml
 | `logsource.go`, `internals/input`, `internals/parser`, `internals/enrich` | The Docker and Kubernetes log sources |
 | `internals/output`, `internals/ingestpb` | The FeatureTrace destination |
 | `metrics.go` | `/metrics` |
+| `metrics_red.go` | Health metrics before sampling |
+| `policy_pull.go` | Policy from FeatureTrace, its cache, and the agent's report |
 | `charts/featuretrace-agent` | Helm chart |
+
+The version (`Version`, reported to FeatureTrace) is set at build time: `docker build --build-arg VERSION=0.2.0 .`
 
 Releases: pushing a tag `v*` builds the image for amd64 and arm64 and publishes it to `ghcr.io/featuretrace-io/ft-agent` (`.github/workflows/release.yml`).

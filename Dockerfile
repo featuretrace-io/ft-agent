@@ -21,7 +21,9 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/featuretrace-agent ./cmd/featuretrace-agent
+# Shown in FeatureTrace's fleet view. The release workflow passes the tag.
+ARG VERSION=0.2.0-dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X featuretrace.io/agent.Version=${VERSION}" -o /out/featuretrace-agent ./cmd/featuretrace-agent
 
 FROM alpine:3.22
 # Vendor OTLP intakes are HTTPS.
