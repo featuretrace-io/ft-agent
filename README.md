@@ -1,12 +1,12 @@
 # FeatureTrace Agent
 
-FeatureTrace Agent is the collector for the FeatureTrace platform. It collects OpenTelemetry traces and logs, and the logs of Docker containers and Kubernetes pods. Once a request is over, it decides whether those spans and logs are worth keeping, and sends what it keeps to the FeatureTrace backend.
+FeatureTrace Agent is the collector for the FeatureTrace platform. It collects OpenTelemetry traces, logs and metrics, reads Prometheus endpoints, and tails the logs of Docker containers and Kubernetes pods. Once a request is over, it decides whether those spans and logs are worth keeping, and sends what it keeps to the FeatureTrace backend.
 
-Errors, slow requests, and the attributes you name are kept. The rest is sampled. A kept record is stamped with the reason and the rule that kept it.
+Errors, slow requests, and the attributes you name are kept. The rest is sampled. Metrics are never sampled. A kept record is stamped with the reason and the rule that kept it.
 
 | | |
 | --- | --- |
-| Sources | OTLP over HTTP (4318; protobuf, or JSON with hex or base64 ids) and gRPC (4317). Logs of Docker containers. Logs of Kubernetes pods. |
+| Sources | OTLP over HTTP (4318; protobuf, or JSON with hex or base64 ids) and gRPC (4317). Prometheus endpoints. Logs of Docker containers. Logs of Kubernetes pods. |
 | Destination | The FeatureTrace ingest API (`featuretrace.endpoint`). |
 | Licence | Apache 2.0 |
 
@@ -38,6 +38,7 @@ Remove `FEATURETRACE_AGENT_DRY_RUN` when the number looks right.
 | Source | Do this |
 | --- | --- |
 | Apps with an OpenTelemetry SDK | `OTEL_EXPORTER_OTLP_ENDPOINT=http://featuretrace-agent:4317` (gRPC) or `:4318` (HTTP) |
+| Anything with a Prometheus endpoint | `FEATURETRACE_AGENT_SCRAPE=postgres=db-exporter:9187`, or `metrics.scrape` in the config |
 | Containers that log to stdout | Label the container `featuretrace.io/enabled=true` and mount Docker's log directory, or install the Helm chart on Kubernetes. |
 
 ```bash
@@ -99,6 +100,42 @@ With a FeatureTrace destination, the agent also counts every request before the 
 | `traces_kept`, `traces_dropped` | feature, rule |
 
 A request is a server or consumer span (or a root span). `edge` marks one whose caller this agent does not see: where the request came in. A checkout that crosses four services is four requests, one per service, and one edge, so FeatureTrace counts it once for the feature. Error rate and latency in FeatureTrace come from these, so they do not move when the policy drops more. Routes come from `http.route`, else the span name with ids folded to `{id}`; past `metrics.max_series` series per interval, new routes are folded into `__other__`. `metrics.enabled: false` stops it.
+
+## Application metrics
+
+What your services measure themselves: orders placed, queue length, pool size, heap. They arrive as OTLP metrics (the FeatureTrace SDKs, or any OpenTelemetry SDK), or the agent reads them from Prometheus endpoints:
+
+```yaml
+metrics:
+  scrape:
+    - job: postgres                  # the service the metrics are of
+      targets: ["db-exporter:9187"]  # host:port, or a whole URL
+      path: /metrics                 # default
+      interval: 15s                  # default
+      labels: { env: prod }          # added to every series of the job
+```
+
+None of it is sampled. Every `metrics.interval` the agent sends one point per series:
+
+| Type | What is sent | Over a service's instances |
+| --- | --- | --- |
+| Counter | the increase since the last point; a restart is not a drop | added up |
+| Histogram | the same, per bucket, over the application's own buckets | added up |
+| Gauge | the last value | kept apart, by `instance` |
+
+| It arrives as | It is stored as |
+| --- | --- |
+| Up-down counter | a gauge |
+| Exponential histogram | a histogram with fixed buckets, each √2 wider than the one before |
+| Summary | counters `_count` and `_sum`, and a gauge with a `quantile` label |
+
+Labels are the point's own attributes, with `service`. `featuretrace.feature`, on the point or its resource, names the feature; the FeatureTrace SDKs set it from the request. Example traces travel with counters and histograms, only those the policy kept, so the link from a chart always opens.
+
+Each scrape also writes `up`: 1 when the target answered, 0 when it did not.
+
+Every distinct label set is a series. Past `metrics.app_max_series` (5000) in an interval, what is new is counted in one series per metric labelled `__other__="true"`, and `/stats` shows `metric_points_folded`.
+
+List a scrape target in one agent only. An agent on every node (the Kubernetes DaemonSet) would read it once per node, and count everything that often. Targets are listed by hand: the agent does not find them in Kubernetes yet.
 
 ## Policy from FeatureTrace
 
@@ -192,7 +229,8 @@ The queue is memory. It rides out a backend outage, not a crash of FeatureTrace 
 | `FEATURETRACE_AGENT_DOCKER` | `true` to tail labelled containers |
 | `FEATURETRACE_AGENT_KUBERNETES` | `true` to tail pod logs of this node |
 | `FEATURETRACE_AGENT_DRY_RUN` | `true` to export everything and only count drops |
-| `FEATURETRACE_AGENT_METRICS` | `false` to stop sending health metrics to FeatureTrace |
+| `FEATURETRACE_AGENT_METRICS` | `false` to stop sending metrics to FeatureTrace |
+| `FEATURETRACE_AGENT_SCRAPE` | `job=host:port,job=host:port`: Prometheus endpoints to read |
 | `FEATURETRACE_AGENT_POLICY_PULL` | `false` to run only the file's policies |
 | `FEATURETRACE_AGENT_POLICY_CACHE` | file for the last policy from FeatureTrace |
 | `FEATURETRACE_AGENT_LABELS` | `name=value,name=value` shown in FeatureTrace's fleet view |
@@ -229,7 +267,7 @@ Set `featuretrace.endpoint` to your tenant's ingest address, `<slug>.ingest.feat
 
 Kept spans and logs are stored by the FeatureTrace platform and shown in its dashboard, grouped by product feature. The records of one decision go in one call, so a trace is stored together. The decision (`featuretrace.reason`, `featuretrace.rule`) and the feature list (`featuretrace.features`) are sent as fields of the contract, not as attributes. `upstream` is optional: the same kept records can also be exported to an OTLP backend you already run, so the two can be compared.
 
-`internals/ingestpb` is a copy of FeatureTrace's ingest contract, v2. Change it together with FeatureTrace's `proto/v2/ingest.proto`. A backend that only serves v1 refuses the call (`Unimplemented`), and the batch is given up: upgrade the backend first. A backend without `GetPolicy` or `SendMetrics` answers `Unimplemented` too: the agent then runs its file's policies and stops sending metrics.
+`internals/ingestpb` is a copy of FeatureTrace's ingest contract, v2. Change it together with FeatureTrace's `proto/v2/ingest.proto`. A backend that only serves v1 refuses the call (`Unimplemented`), and the batch is given up: upgrade the backend first. A backend without `GetPolicy`, `SendMetrics` or `SendAppMetrics` answers `Unimplemented` too: the agent then runs its file's policies and stops sending those metrics.
 
 ## Development
 
@@ -249,6 +287,8 @@ go run ./cmd/featuretrace-agent config.yaml
 | `internals/output`, `internals/ingestpb` | The FeatureTrace destination |
 | `metrics.go` | `/metrics` |
 | `metrics_red.go` | Health metrics before sampling |
+| `metrics_app.go` | Application metrics: increases, buckets, series |
+| `scrape.go` | Prometheus endpoints |
 | `policy_pull.go` | Policy from FeatureTrace, its cache, and the agent's report |
 | `charts/featuretrace-agent` | Helm chart |
 

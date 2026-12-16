@@ -10,6 +10,7 @@ import (
 	_ "google.golang.org/grpc/encoding/gzip" // SDKs compress by default
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 )
 
@@ -37,6 +38,16 @@ func (s grpcLogs) Export(_ context.Context, req *collogspb.ExportLogsServiceRequ
 	return &collogspb.ExportLogsServiceResponse{}, nil
 }
 
+type grpcMetrics struct {
+	colmetricspb.UnimplementedMetricsServiceServer
+	engine *Engine
+}
+
+func (s grpcMetrics) Export(_ context.Context, req *colmetricspb.ExportMetricsServiceRequest) (*colmetricspb.ExportMetricsServiceResponse, error) {
+	s.engine.IngestMetrics(req, s.engine.now())
+	return &colmetricspb.ExportMetricsServiceResponse{}, nil
+}
+
 // grpcOff reports whether grpc_listen turns the gRPC source off.
 func grpcOff(addr string) bool {
 	switch strings.ToLower(strings.TrimSpace(addr)) {
@@ -58,5 +69,6 @@ func (p *Engine) listenGRPC() (*grpc.Server, net.Listener, error) {
 	server := grpc.NewServer(grpc.MaxRecvMsgSize(maxBody))
 	coltracepb.RegisterTraceServiceServer(server, grpcTraces{engine: p})
 	collogspb.RegisterLogsServiceServer(server, grpcLogs{engine: p})
+	colmetricspb.RegisterMetricsServiceServer(server, grpcMetrics{engine: p})
 	return server, lis, nil
 }

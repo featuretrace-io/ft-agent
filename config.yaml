@@ -1,7 +1,7 @@
 # FeatureTrace Agent. One process, several sources, the FeatureTrace backend.
 #
-#   sources      OTLP over HTTP and gRPC (on), Docker container logs and
-#                Kubernetes pod logs (opt in)
+#   sources      OTLP over HTTP and gRPC (on), Docker container logs,
+#                Kubernetes pod logs and Prometheus endpoints (opt in)
 #   destination  FeatureTrace ingest (featuretrace.endpoint)
 #
 # upstream is optional. It exports the same kept records to an OTLP backend
@@ -11,11 +11,11 @@
 # Environment variables override this file: FEATURETRACE_AGENT_UPSTREAM,
 # FEATURETRACE_AGENT_HEADERS, FEATURETRACE_AGENT_ENDPOINT, FEATURETRACE_AGENT_DOCKER,
 # FEATURETRACE_AGENT_KUBERNETES, FEATURETRACE_AGENT_DRY_RUN, FEATURETRACE_AGENT_LISTEN,
-# FEATURETRACE_AGENT_GRPC_LISTEN.
+# FEATURETRACE_AGENT_GRPC_LISTEN, FEATURETRACE_AGENT_SCRAPE.
 
 # ── Sources ──────────────────────────────────────────────────────────
 
-# OTLP/HTTP: POST /v1/traces and /v1/logs. Also serves /stats, /metrics
+# OTLP/HTTP: POST /v1/traces, /v1/logs and /v1/metrics. Also serves /stats, /metrics
 # (Prometheus) and /health.
 listen: ":4318"
 
@@ -80,6 +80,25 @@ metrics:
   interval: 15s
   # Series per interval. Past it, new routes are folded into "__other__".
   max_series: 2000
+
+  # Application metrics: what your services measure themselves, sent over
+  # OTLP or read from the Prometheus endpoints below. Never sampled. A
+  # counter or histogram is added up over a service's instances; a gauge
+  # keeps its instance. Past app_max_series in an interval, what is new is
+  # counted in one series per metric, labelled __other__="true".
+  app_max_series: 5000
+
+  # Prometheus endpoints to read. The job is the service the metrics are of.
+  # List a target in one agent only: an agent on every node (the Kubernetes
+  # DaemonSet) would read it once per node and count everything that often.
+  # Or FEATURETRACE_AGENT_SCRAPE=postgres=db-exporter:9187,redis=cache-exporter:9121
+  # scrape:
+  #   - job: postgres
+  #     targets: ["db-exporter:9187"]
+  #     # path: /metrics
+  #     # interval: 15s
+  #     # labels:                   # added to every series of the job
+  #     #   featuretrace.feature: checkout
 
 # Shown next to this agent in FeatureTrace's fleet view.
 # labels:                         # or FEATURETRACE_AGENT_LABELS=env=prod,cluster=eu-1

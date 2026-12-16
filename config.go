@@ -69,6 +69,12 @@ type MetricsConfig struct {
 	// MaxSeries caps the series of one interval. Past it, new routes are
 	// folded into the route "__other__".
 	MaxSeries int `yaml:"max_series"`
+	// AppMaxSeries caps the series of application metrics (OTLP and
+	// scraped) of one interval. Past it, counters and histograms are added
+	// up in one series per metric and service, and new gauges are dropped.
+	AppMaxSeries int `yaml:"app_max_series"`
+	// Scrape are the Prometheus endpoints the agent reads.
+	Scrape []ScrapeConfig `yaml:"scrape"`
 }
 
 // On reports whether metrics are measured and sent.
@@ -133,6 +139,7 @@ const (
 	defaultMaxTraces    = 10_000
 	defaultMetricsEvery = 15 * time.Second
 	defaultMaxSeries    = 2000
+	defaultAppMaxSeries = 5000
 )
 
 // DefaultConfig is the safe policy: keep errors, keep slow traces, sample the rest.
@@ -176,6 +183,12 @@ func (cfg *Config) applyDefaults() {
 	if cfg.Metrics.MaxSeries <= 0 {
 		cfg.Metrics.MaxSeries = defaultMaxSeries
 	}
+	if cfg.Metrics.AppMaxSeries <= 0 {
+		cfg.Metrics.AppMaxSeries = defaultAppMaxSeries
+	}
+	for i := range cfg.Metrics.Scrape {
+		cfg.Metrics.Scrape[i].applyDefaults()
+	}
 }
 
 // Load reads YAML from path, FEATURETRACE_AGENT_CONFIG, or ./featuretrace-agent.yaml.
@@ -192,7 +205,8 @@ func (cfg *Config) applyDefaults() {
 //	FEATURETRACE_AGENT_DOCKER        true to tail labelled containers
 //	FEATURETRACE_AGENT_KUBERNETES    true to tail pod logs on this node
 //	FEATURETRACE_AGENT_DRY_RUN       true to export everything and only count
-//	FEATURETRACE_AGENT_METRICS       false to stop sending pre-sampling metrics
+//	FEATURETRACE_AGENT_METRICS       false to stop sending metrics
+//	FEATURETRACE_AGENT_SCRAPE        job=host:port,job=host:port to read Prometheus endpoints
 //	FEATURETRACE_AGENT_POLICY_PULL   false to keep this file's policies only
 //	FEATURETRACE_AGENT_POLICY_CACHE  file for the last policy from FeatureTrace
 //	FEATURETRACE_AGENT_LABELS        name=value,name=value shown in the fleet view
@@ -266,6 +280,19 @@ func Load(path string) (Config, error) {
 	}
 	if err := envOptBool("FEATURETRACE_AGENT_METRICS", &cfg.Metrics.Enabled); err != nil {
 		return Config{}, err
+	}
+	if v := os.Getenv("FEATURETRACE_AGENT_SCRAPE"); v != "" {
+		jobs, err := parseScrapeList(v)
+		if err != nil {
+			return Config{}, err
+		}
+		cfg.Metrics.Scrape = jobs
+		cfg.applyDefaults()
+	}
+	for _, job := range cfg.Metrics.Scrape {
+		if err := job.validate(); err != nil {
+			return Config{}, err
+		}
 	}
 	if err := envOptBool("FEATURETRACE_AGENT_POLICY_PULL", &cfg.FeatureTrace.PolicyPull); err != nil {
 		return Config{}, err

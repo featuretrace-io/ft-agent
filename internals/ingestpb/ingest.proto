@@ -19,6 +19,12 @@ service IngestService {
   // or dropped, so health does not depend on the policy.
   rpc SendMetrics(SendMetricsRequest) returns (SendMetricsResponse);
 
+  // SendAppMetrics accepts the metrics applications measure themselves: what
+  // the agent received over OTLP or scraped from Prometheus endpoints. They
+  // are stored apart from SendMetrics' own, so no application can change the
+  // health numbers by naming a metric "requests".
+  rpc SendAppMetrics(SendAppMetricsRequest) returns (SendMetricsResponse);
+
   // GetPolicy is the agent's pull of its tenant's sampling policy (roadmap
   // 03). The agent sends the version it runs; the answer carries the rules
   // only when a newer version exists. The call also reports the agent, for
@@ -64,6 +70,56 @@ message MetricPoint {
 
   // Up to 5 trace ids of kept traces in this series and interval, errors
   // and slow traces first, so a chart point opens a real trace.
+  repeated string exemplar_trace_ids = 9;
+}
+
+message SendAppMetricsRequest {
+  repeated AppMetric metrics = 1;
+}
+
+enum MetricKind {
+  METRIC_KIND_UNSPECIFIED = 0;
+  // Only goes up. A point's value is the increase over its interval.
+  METRIC_KIND_COUNTER = 1;
+  // Goes up and down. A point's value is the last one of its interval.
+  METRIC_KIND_GAUGE = 2;
+  // A distribution. A point's value is the number of observations.
+  METRIC_KIND_HISTOGRAM = 3;
+}
+
+// AppMetric is one metric and its series over one interval. Names are the
+// application's: OpenTelemetry's (http.server.request.duration) or
+// Prometheus's (orders_total).
+message AppMetric {
+  string name = 1;
+  MetricKind kind = 2;
+  // UCUM, as OpenTelemetry writes it: s, ms, By, {request}.
+  string unit = 3;
+  string description = 4;
+  repeated AppMetricPoint points = 5;
+}
+
+message AppMetricPoint {
+  // Start of the interval, Unix nanoseconds, and its length.
+  int64  start_time_ns = 1;
+  uint32 interval_s    = 2;
+
+  string feature = 3;
+  // service, instance (gauges only), and the application's own.
+  map<string, string> labels = 4;
+
+  double value = 5;
+
+  // Histograms only: the upper bounds the application chose, the counts per
+  // bucket (one more than bounds: the last is everything above), and the sum
+  // of the observations. Bounds are part of the series: points with other
+  // bounds are another series.
+  repeated double bounds = 6;
+  repeated uint64 bucket_counts = 7;
+  double sum = 8;
+
+  // Up to 5 trace ids the application was on when it measured, only of
+  // traces the agent kept.
   repeated string exemplar_trace_ids = 9;
 }
 

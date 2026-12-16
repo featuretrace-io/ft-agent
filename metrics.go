@@ -55,6 +55,13 @@ func (p *Engine) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 		value("featuretrace_agent_records_by_feature_source_total", fmt.Sprintf(`source=%q`, source), float64(s.RecordsByFeatureSource[source]))
 	}
 
+	metric("featuretrace_agent_metric_points_received_total", "counter", "Application metric data points seen, over OTLP and from scrapes.")
+	value("featuretrace_agent_metric_points_received_total", "", float64(s.MetricPointsReceived))
+	metric("featuretrace_agent_metric_series", "gauge", "Application metric series sent in the last interval.")
+	value("featuretrace_agent_metric_series", "", float64(s.MetricSeries))
+	metric("featuretrace_agent_metric_points_folded_total", "counter", "Application metric data points over metrics.app_max_series.")
+	value("featuretrace_agent_metric_points_folded_total", "", float64(s.MetricPointsFolded))
+
 	metric("featuretrace_agent_export_queue_batches", "gauge", "Batches waiting to be exported.")
 	value("featuretrace_agent_export_queue_batches", "", float64(s.ExportQueueBatches))
 	metric("featuretrace_agent_export_queue_bytes", "gauge", "Size of the batches waiting to be exported.")

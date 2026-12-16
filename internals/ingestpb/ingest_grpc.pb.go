@@ -19,9 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	IngestService_Send_FullMethodName        = "/featuretrace.ingest.v2.IngestService/Send"
-	IngestService_SendMetrics_FullMethodName = "/featuretrace.ingest.v2.IngestService/SendMetrics"
-	IngestService_GetPolicy_FullMethodName   = "/featuretrace.ingest.v2.IngestService/GetPolicy"
+	IngestService_Send_FullMethodName           = "/featuretrace.ingest.v2.IngestService/Send"
+	IngestService_SendMetrics_FullMethodName    = "/featuretrace.ingest.v2.IngestService/SendMetrics"
+	IngestService_SendAppMetrics_FullMethodName = "/featuretrace.ingest.v2.IngestService/SendAppMetrics"
+	IngestService_GetPolicy_FullMethodName      = "/featuretrace.ingest.v2.IngestService/GetPolicy"
 )
 
 // IngestServiceClient is the client API for IngestService service.
@@ -41,6 +42,11 @@ type IngestServiceClient interface {
 	// as deltas over one interval (roadmap 06). They count every trace, kept
 	// or dropped, so health does not depend on the policy.
 	SendMetrics(ctx context.Context, in *SendMetricsRequest, opts ...grpc.CallOption) (*SendMetricsResponse, error)
+	// SendAppMetrics accepts the metrics applications measure themselves: what
+	// the agent received over OTLP or scraped from Prometheus endpoints. They
+	// are stored apart from SendMetrics' own, so no application can change the
+	// health numbers by naming a metric "requests".
+	SendAppMetrics(ctx context.Context, in *SendAppMetricsRequest, opts ...grpc.CallOption) (*SendMetricsResponse, error)
 	// GetPolicy is the agent's pull of its tenant's sampling policy (roadmap
 	// 03). The agent sends the version it runs; the answer carries the rules
 	// only when a newer version exists. The call also reports the agent, for
@@ -76,6 +82,16 @@ func (c *ingestServiceClient) SendMetrics(ctx context.Context, in *SendMetricsRe
 	return out, nil
 }
 
+func (c *ingestServiceClient) SendAppMetrics(ctx context.Context, in *SendAppMetricsRequest, opts ...grpc.CallOption) (*SendMetricsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SendMetricsResponse)
+	err := c.cc.Invoke(ctx, IngestService_SendAppMetrics_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *ingestServiceClient) GetPolicy(ctx context.Context, in *GetPolicyRequest, opts ...grpc.CallOption) (*GetPolicyResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetPolicyResponse)
@@ -103,6 +119,11 @@ type IngestServiceServer interface {
 	// as deltas over one interval (roadmap 06). They count every trace, kept
 	// or dropped, so health does not depend on the policy.
 	SendMetrics(context.Context, *SendMetricsRequest) (*SendMetricsResponse, error)
+	// SendAppMetrics accepts the metrics applications measure themselves: what
+	// the agent received over OTLP or scraped from Prometheus endpoints. They
+	// are stored apart from SendMetrics' own, so no application can change the
+	// health numbers by naming a metric "requests".
+	SendAppMetrics(context.Context, *SendAppMetricsRequest) (*SendMetricsResponse, error)
 	// GetPolicy is the agent's pull of its tenant's sampling policy (roadmap
 	// 03). The agent sends the version it runs; the answer carries the rules
 	// only when a newer version exists. The call also reports the agent, for
@@ -123,6 +144,9 @@ func (UnimplementedIngestServiceServer) Send(context.Context, *SendRequest) (*Se
 }
 func (UnimplementedIngestServiceServer) SendMetrics(context.Context, *SendMetricsRequest) (*SendMetricsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SendMetrics not implemented")
+}
+func (UnimplementedIngestServiceServer) SendAppMetrics(context.Context, *SendAppMetricsRequest) (*SendMetricsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SendAppMetrics not implemented")
 }
 func (UnimplementedIngestServiceServer) GetPolicy(context.Context, *GetPolicyRequest) (*GetPolicyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetPolicy not implemented")
@@ -184,6 +208,24 @@ func _IngestService_SendMetrics_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IngestService_SendAppMetrics_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SendAppMetricsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IngestServiceServer).SendAppMetrics(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IngestService_SendAppMetrics_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IngestServiceServer).SendAppMetrics(ctx, req.(*SendAppMetricsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _IngestService_GetPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetPolicyRequest)
 	if err := dec(in); err != nil {
@@ -216,6 +258,10 @@ var IngestService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SendMetrics",
 			Handler:    _IngestService_SendMetrics_Handler,
+		},
+		{
+			MethodName: "SendAppMetrics",
+			Handler:    _IngestService_SendAppMetrics_Handler,
 		},
 		{
 			MethodName: "GetPolicy",

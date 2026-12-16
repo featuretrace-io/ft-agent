@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	resourcev1 "go.opentelemetry.io/proto/otlp/resource/v1"
 
@@ -63,9 +64,14 @@ type Stats struct {
 	RecordsByFeatureSource map[string]int64 `json:"records_by_feature_source"`
 	// The running policy: where it came from (file, backend, cache) and
 	// its FeatureTrace version (0 for the file's).
-	PolicySource  string `json:"policy_source"`
-	PolicyVersion uint64 `json:"policy_version"`
-	AgentID       string `json:"agent_id"`
+	PolicySource string `json:"policy_source"`
+	// Application metrics: data points received (OTLP and scrapes), series
+	// of the last flush, and points over metrics.app_max_series.
+	MetricPointsReceived int64  `json:"metric_points_received"`
+	MetricSeries         int    `json:"metric_series"`
+	MetricPointsFolded   int64  `json:"metric_points_folded"`
+	PolicyVersion        uint64 `json:"policy_version"`
+	AgentID              string `json:"agent_id"`
 }
 
 type verdict struct {
@@ -135,6 +141,12 @@ type Engine struct {
 	red *redAggregator
 	// metricsOff: the backend does not take metrics (Unimplemented).
 	metricsOff atomic.Bool
+	// app holds the application metrics of the interval, under its own
+	// lock; nil when metrics are off or there is no FeatureTrace
+	// destination. appOff: the backend does not take them.
+	app        *appAggregator
+	appMetrics appMetricsExporter
+	appOff     atomic.Bool
 	// The policy running now and where it came from (file, backend, cache).
 	filePolicy    Policy
 	policySource  string
@@ -142,13 +154,16 @@ type Engine struct {
 	agentID       string
 	startedAt     time.Time
 
-	mu        sync.Mutex
-	traces    map[string]*pending
-	verdicts  map[string]verdict
-	resources map[string]*resourcev1.Resource
-	untraced  uint64
-	stats     Stats
-	now       func() time.Time
+	mu       sync.Mutex
+	traces   map[string]*pending
+	verdicts map[string]verdict
+	// keptTraces are the traces stored lately, for the examples of
+	// application metrics.
+	keptTraces map[string]time.Time
+	resources  map[string]*resourcev1.Resource
+	untraced   uint64
+	stats      Stats
+	now        func() time.Time
 }
 
 // NewEngine builds an engine and starts the export worker of each
@@ -162,11 +177,12 @@ func NewEngine(cfg Config) (*Engine, error) {
 		return nil, err
 	}
 	e := &Engine{
-		cfg:       cfg,
-		client:    &http.Client{Timeout: 10 * time.Second},
-		traces:    map[string]*pending{},
-		verdicts:  map[string]verdict{},
-		resources: map[string]*resourcev1.Resource{},
+		cfg:        cfg,
+		client:     &http.Client{Timeout: 10 * time.Second},
+		traces:     map[string]*pending{},
+		verdicts:   map[string]verdict{},
+		keptTraces: map[string]time.Time{},
+		resources:  map[string]*resourcev1.Resource{},
 		stats: Stats{
 			DryRun:                 cfg.DryRun,
 			KeptByReason:           map[string]int64{},
@@ -205,6 +221,10 @@ func (p *Engine) setFeatureTrace(exporter recordExporter) {
 		p.metrics = m
 		p.red = newRedAggregator(time.Now(), p.cfg.Metrics.MaxSeries)
 	}
+	if m, ok := exporter.(appMetricsExporter); ok && p.cfg.Metrics.On() {
+		p.appMetrics = m
+		p.app = newAppAggregator(time.Now(), p.cfg.Metrics.AppMaxSeries)
+	}
 	if c, ok := exporter.(policyClient); ok && p.cfg.FeatureTrace.Pulls() {
 		p.policies = c
 	}
@@ -218,6 +238,7 @@ func (p *Engine) Run(ctx context.Context) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/traces", p.handleTraces)
 	mux.HandleFunc("POST /v1/logs", p.handleLogs)
+	mux.HandleFunc("POST /v1/metrics", p.handleOTLPMetrics)
 	mux.HandleFunc("GET /stats", p.handleStats)
 	mux.HandleFunc("GET /v1/stats", p.handleStats)
 	mux.HandleFunc("GET /metrics", p.handleMetrics)
@@ -259,7 +280,14 @@ func (p *Engine) Run(ctx context.Context) error {
 			}
 		}
 	}()
-	if p.red != nil {
+	if len(p.cfg.Metrics.Scrape) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p.runScrapes(ctx)
+		}()
+	}
+	if p.red != nil || p.app != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -393,6 +421,9 @@ func (p *Engine) logStart() {
 	if p.cfg.Kubernetes.Enabled {
 		sources = append(sources, "kubernetes pod logs ("+p.cfg.Kubernetes.Select+")")
 	}
+	for _, job := range p.cfg.Metrics.Scrape {
+		sources = append(sources, fmt.Sprintf("prometheus %s (%d targets)", job.Job, len(job.Targets)))
+	}
 	var destinations []string
 	if p.cfg.Upstream != "" {
 		destinations = append(destinations, "otlp "+p.cfg.Upstream)
@@ -428,6 +459,16 @@ func (p *Engine) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	p.IngestLogs(req, p.now())
 	writeExport(w, r, &collogspb.ExportLogsServiceResponse{})
+}
+
+func (p *Engine) handleOTLPMetrics(w http.ResponseWriter, r *http.Request) {
+	req := &colmetricspb.ExportMetricsServiceRequest{}
+	if err := readExport(r, req); err != nil {
+		http.Error(w, `{"error":"bad metric payload"}`, http.StatusBadRequest)
+		return
+	}
+	p.IngestMetrics(req, p.now())
+	writeExport(w, r, &colmetricspb.ExportMetricsServiceResponse{})
 }
 
 func (p *Engine) handleStats(w http.ResponseWriter, _ *http.Request) {
@@ -558,9 +599,17 @@ func (p *Engine) Flush(now time.Time) {
 
 // Snapshot copies the counters, including how many traces are still held.
 func (p *Engine) Snapshot() Stats {
+	var points, folded int64
+	var series int
+	if p.app != nil {
+		p.app.mu.Lock()
+		points, series, folded = p.app.received, p.app.active, p.app.foldedAl
+		p.app.mu.Unlock()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := p.stats
+	out.MetricPointsReceived, out.MetricSeries, out.MetricPointsFolded = points, series, folded
 	out.TracesBuffered = len(p.traces)
 	out.PolicySource, out.PolicyVersion, out.AgentID = p.policySource, p.policyVersion, p.agentID
 	if decided := out.BytesKept + out.BytesDropped; decided > 0 {
@@ -755,6 +804,7 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 		}
 	}
 	if exported {
+		p.noteKept(traceID)
 		*exportSpans = append(*exportSpans, spans...)
 		*exportLogs = append(*exportLogs, logs...)
 	}
@@ -807,8 +857,14 @@ func (p *Engine) redOn() bool {
 	return p.red != nil && !p.metricsOff.Load()
 }
 
-// FlushMetrics sends the metrics counted since the last flush, as deltas.
+// FlushMetrics sends the metrics counted since the last flush, as deltas:
+// the health metrics, and the applications' own.
 func (p *Engine) FlushMetrics(now time.Time) {
+	p.flushRed(now)
+	p.flushAppMetrics(now)
+}
+
+func (p *Engine) flushRed(now time.Time) {
 	if !p.redOn() {
 		return
 	}

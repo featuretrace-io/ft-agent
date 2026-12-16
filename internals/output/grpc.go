@@ -269,3 +269,16 @@ func (g *GrpcExporter) SendMetrics(ctx context.Context, points []*pb.MetricPoint
 func (g *GrpcExporter) GetPolicy(ctx context.Context, req *pb.GetPolicyRequest) (*pb.GetPolicyResponse, error) {
 	return g.IngestClient.GetPolicy(ctx, req)
 }
+
+// SendAppMetrics sends one interval of the applications' own metrics.
+// Like Send, it makes one attempt; the caller queues and retries.
+func (g *GrpcExporter) SendAppMetrics(ctx context.Context, metrics []*pb.AppMetric) error {
+	resp, err := g.IngestClient.SendAppMetrics(ctx, &pb.SendAppMetricsRequest{Metrics: metrics})
+	if err != nil {
+		return err
+	}
+	if rejected := resp.GetRejected(); rejected > 0 {
+		log.Printf("[exporter] the backend rejected %d application metric points: invalid, or over the plan's number of series", rejected)
+	}
+	return nil
+}

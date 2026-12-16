@@ -21,6 +21,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type MetricKind int32
+
+const (
+	MetricKind_METRIC_KIND_UNSPECIFIED MetricKind = 0
+	// Only goes up. A point's value is the increase over its interval.
+	MetricKind_METRIC_KIND_COUNTER MetricKind = 1
+	// Goes up and down. A point's value is the last one of its interval.
+	MetricKind_METRIC_KIND_GAUGE MetricKind = 2
+	// A distribution. A point's value is the number of observations.
+	MetricKind_METRIC_KIND_HISTOGRAM MetricKind = 3
+)
+
+// Enum value maps for MetricKind.
+var (
+	MetricKind_name = map[int32]string{
+		0: "METRIC_KIND_UNSPECIFIED",
+		1: "METRIC_KIND_COUNTER",
+		2: "METRIC_KIND_GAUGE",
+		3: "METRIC_KIND_HISTOGRAM",
+	}
+	MetricKind_value = map[string]int32{
+		"METRIC_KIND_UNSPECIFIED": 0,
+		"METRIC_KIND_COUNTER":     1,
+		"METRIC_KIND_GAUGE":       2,
+		"METRIC_KIND_HISTOGRAM":   3,
+	}
+)
+
+func (x MetricKind) Enum() *MetricKind {
+	p := new(MetricKind)
+	*p = x
+	return p
+}
+
+func (x MetricKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MetricKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_v2_ingest_proto_enumTypes[0].Descriptor()
+}
+
+func (MetricKind) Type() protoreflect.EnumType {
+	return &file_proto_v2_ingest_proto_enumTypes[0]
+}
+
+func (x MetricKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MetricKind.Descriptor instead.
+func (MetricKind) EnumDescriptor() ([]byte, []int) {
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{0}
+}
+
 type Span_SpanKind int32
 
 const (
@@ -63,11 +118,11 @@ func (x Span_SpanKind) String() string {
 }
 
 func (Span_SpanKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_v2_ingest_proto_enumTypes[0].Descriptor()
+	return file_proto_v2_ingest_proto_enumTypes[1].Descriptor()
 }
 
 func (Span_SpanKind) Type() protoreflect.EnumType {
-	return &file_proto_v2_ingest_proto_enumTypes[0]
+	return &file_proto_v2_ingest_proto_enumTypes[1]
 }
 
 func (x Span_SpanKind) Number() protoreflect.EnumNumber {
@@ -76,7 +131,7 @@ func (x Span_SpanKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Span_SpanKind.Descriptor instead.
 func (Span_SpanKind) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{10, 0}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{13, 0}
 }
 
 type Span_StatusCode int32
@@ -112,11 +167,11 @@ func (x Span_StatusCode) String() string {
 }
 
 func (Span_StatusCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_proto_v2_ingest_proto_enumTypes[1].Descriptor()
+	return file_proto_v2_ingest_proto_enumTypes[2].Descriptor()
 }
 
 func (Span_StatusCode) Type() protoreflect.EnumType {
-	return &file_proto_v2_ingest_proto_enumTypes[1]
+	return &file_proto_v2_ingest_proto_enumTypes[2]
 }
 
 func (x Span_StatusCode) Number() protoreflect.EnumNumber {
@@ -125,7 +180,7 @@ func (x Span_StatusCode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Span_StatusCode.Descriptor instead.
 func (Span_StatusCode) EnumDescriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{10, 1}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{13, 1}
 }
 
 type SendMetricsRequest struct {
@@ -346,6 +401,246 @@ func (x *MetricPoint) GetExemplarTraceIds() []string {
 	return nil
 }
 
+type SendAppMetricsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Metrics       []*AppMetric           `protobuf:"bytes,1,rep,name=metrics,proto3" json:"metrics,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SendAppMetricsRequest) Reset() {
+	*x = SendAppMetricsRequest{}
+	mi := &file_proto_v2_ingest_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SendAppMetricsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SendAppMetricsRequest) ProtoMessage() {}
+
+func (x *SendAppMetricsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v2_ingest_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SendAppMetricsRequest.ProtoReflect.Descriptor instead.
+func (*SendAppMetricsRequest) Descriptor() ([]byte, []int) {
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *SendAppMetricsRequest) GetMetrics() []*AppMetric {
+	if x != nil {
+		return x.Metrics
+	}
+	return nil
+}
+
+// AppMetric is one metric and its series over one interval. Names are the
+// application's: OpenTelemetry's (http.server.request.duration) or
+// Prometheus's (orders_total).
+type AppMetric struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Kind  MetricKind             `protobuf:"varint,2,opt,name=kind,proto3,enum=featuretrace.ingest.v2.MetricKind" json:"kind,omitempty"`
+	// UCUM, as OpenTelemetry writes it: s, ms, By, {request}.
+	Unit          string            `protobuf:"bytes,3,opt,name=unit,proto3" json:"unit,omitempty"`
+	Description   string            `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	Points        []*AppMetricPoint `protobuf:"bytes,5,rep,name=points,proto3" json:"points,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppMetric) Reset() {
+	*x = AppMetric{}
+	mi := &file_proto_v2_ingest_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppMetric) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppMetric) ProtoMessage() {}
+
+func (x *AppMetric) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v2_ingest_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppMetric.ProtoReflect.Descriptor instead.
+func (*AppMetric) Descriptor() ([]byte, []int) {
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *AppMetric) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AppMetric) GetKind() MetricKind {
+	if x != nil {
+		return x.Kind
+	}
+	return MetricKind_METRIC_KIND_UNSPECIFIED
+}
+
+func (x *AppMetric) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
+func (x *AppMetric) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *AppMetric) GetPoints() []*AppMetricPoint {
+	if x != nil {
+		return x.Points
+	}
+	return nil
+}
+
+type AppMetricPoint struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Start of the interval, Unix nanoseconds, and its length.
+	StartTimeNs int64  `protobuf:"varint,1,opt,name=start_time_ns,json=startTimeNs,proto3" json:"start_time_ns,omitempty"`
+	IntervalS   uint32 `protobuf:"varint,2,opt,name=interval_s,json=intervalS,proto3" json:"interval_s,omitempty"`
+	Feature     string `protobuf:"bytes,3,opt,name=feature,proto3" json:"feature,omitempty"`
+	// service, instance (gauges only), and the application's own.
+	Labels map[string]string `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Value  float64           `protobuf:"fixed64,5,opt,name=value,proto3" json:"value,omitempty"`
+	// Histograms only: the upper bounds the application chose, the counts per
+	// bucket (one more than bounds: the last is everything above), and the sum
+	// of the observations. Bounds are part of the series: points with other
+	// bounds are another series.
+	Bounds       []float64 `protobuf:"fixed64,6,rep,packed,name=bounds,proto3" json:"bounds,omitempty"`
+	BucketCounts []uint64  `protobuf:"varint,7,rep,packed,name=bucket_counts,json=bucketCounts,proto3" json:"bucket_counts,omitempty"`
+	Sum          float64   `protobuf:"fixed64,8,opt,name=sum,proto3" json:"sum,omitempty"`
+	// Up to 5 trace ids the application was on when it measured, only of
+	// traces the agent kept.
+	ExemplarTraceIds []string `protobuf:"bytes,9,rep,name=exemplar_trace_ids,json=exemplarTraceIds,proto3" json:"exemplar_trace_ids,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *AppMetricPoint) Reset() {
+	*x = AppMetricPoint{}
+	mi := &file_proto_v2_ingest_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppMetricPoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppMetricPoint) ProtoMessage() {}
+
+func (x *AppMetricPoint) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v2_ingest_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppMetricPoint.ProtoReflect.Descriptor instead.
+func (*AppMetricPoint) Descriptor() ([]byte, []int) {
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AppMetricPoint) GetStartTimeNs() int64 {
+	if x != nil {
+		return x.StartTimeNs
+	}
+	return 0
+}
+
+func (x *AppMetricPoint) GetIntervalS() uint32 {
+	if x != nil {
+		return x.IntervalS
+	}
+	return 0
+}
+
+func (x *AppMetricPoint) GetFeature() string {
+	if x != nil {
+		return x.Feature
+	}
+	return ""
+}
+
+func (x *AppMetricPoint) GetLabels() map[string]string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+func (x *AppMetricPoint) GetValue() float64 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
+func (x *AppMetricPoint) GetBounds() []float64 {
+	if x != nil {
+		return x.Bounds
+	}
+	return nil
+}
+
+func (x *AppMetricPoint) GetBucketCounts() []uint64 {
+	if x != nil {
+		return x.BucketCounts
+	}
+	return nil
+}
+
+func (x *AppMetricPoint) GetSum() float64 {
+	if x != nil {
+		return x.Sum
+	}
+	return 0
+}
+
+func (x *AppMetricPoint) GetExemplarTraceIds() []string {
+	if x != nil {
+		return x.ExemplarTraceIds
+	}
+	return nil
+}
+
 type GetPolicyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The version the agent runs from the backend, 0 for none (its own file).
@@ -357,7 +652,7 @@ type GetPolicyRequest struct {
 
 func (x *GetPolicyRequest) Reset() {
 	*x = GetPolicyRequest{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[3]
+	mi := &file_proto_v2_ingest_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -369,7 +664,7 @@ func (x *GetPolicyRequest) String() string {
 func (*GetPolicyRequest) ProtoMessage() {}
 
 func (x *GetPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[3]
+	mi := &file_proto_v2_ingest_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -382,7 +677,7 @@ func (x *GetPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPolicyRequest.ProtoReflect.Descriptor instead.
 func (*GetPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{3}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GetPolicyRequest) GetKnownVersion() uint64 {
@@ -415,7 +710,7 @@ type GetPolicyResponse struct {
 
 func (x *GetPolicyResponse) Reset() {
 	*x = GetPolicyResponse{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[4]
+	mi := &file_proto_v2_ingest_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -427,7 +722,7 @@ func (x *GetPolicyResponse) String() string {
 func (*GetPolicyResponse) ProtoMessage() {}
 
 func (x *GetPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[4]
+	mi := &file_proto_v2_ingest_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -440,7 +735,7 @@ func (x *GetPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPolicyResponse.ProtoReflect.Descriptor instead.
 func (*GetPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{4}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetPolicyResponse) GetVersion() uint64 {
@@ -491,7 +786,7 @@ type AgentInfo struct {
 
 func (x *AgentInfo) Reset() {
 	*x = AgentInfo{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[5]
+	mi := &file_proto_v2_ingest_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -503,7 +798,7 @@ func (x *AgentInfo) String() string {
 func (*AgentInfo) ProtoMessage() {}
 
 func (x *AgentInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[5]
+	mi := &file_proto_v2_ingest_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -516,7 +811,7 @@ func (x *AgentInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentInfo.ProtoReflect.Descriptor instead.
 func (*AgentInfo) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{5}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AgentInfo) GetId() string {
@@ -595,7 +890,7 @@ type PolicyRule struct {
 
 func (x *PolicyRule) Reset() {
 	*x = PolicyRule{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[6]
+	mi := &file_proto_v2_ingest_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -607,7 +902,7 @@ func (x *PolicyRule) String() string {
 func (*PolicyRule) ProtoMessage() {}
 
 func (x *PolicyRule) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[6]
+	mi := &file_proto_v2_ingest_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -620,7 +915,7 @@ func (x *PolicyRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PolicyRule.ProtoReflect.Descriptor instead.
 func (*PolicyRule) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{6}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PolicyRule) GetName() string {
@@ -675,7 +970,7 @@ type SendRequest struct {
 
 func (x *SendRequest) Reset() {
 	*x = SendRequest{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[7]
+	mi := &file_proto_v2_ingest_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -687,7 +982,7 @@ func (x *SendRequest) String() string {
 func (*SendRequest) ProtoMessage() {}
 
 func (x *SendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[7]
+	mi := &file_proto_v2_ingest_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -700,7 +995,7 @@ func (x *SendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendRequest.ProtoReflect.Descriptor instead.
 func (*SendRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{7}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SendRequest) GetLogs() []*LogRecord {
@@ -730,7 +1025,7 @@ type SendResponse struct {
 
 func (x *SendResponse) Reset() {
 	*x = SendResponse{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[8]
+	mi := &file_proto_v2_ingest_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -742,7 +1037,7 @@ func (x *SendResponse) String() string {
 func (*SendResponse) ProtoMessage() {}
 
 func (x *SendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[8]
+	mi := &file_proto_v2_ingest_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -755,7 +1050,7 @@ func (x *SendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendResponse.ProtoReflect.Descriptor instead.
 func (*SendResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{8}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SendResponse) GetAcceptedLogs() int32 {
@@ -821,7 +1116,7 @@ type LogRecord struct {
 
 func (x *LogRecord) Reset() {
 	*x = LogRecord{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[9]
+	mi := &file_proto_v2_ingest_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -833,7 +1128,7 @@ func (x *LogRecord) String() string {
 func (*LogRecord) ProtoMessage() {}
 
 func (x *LogRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[9]
+	mi := &file_proto_v2_ingest_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -846,7 +1141,7 @@ func (x *LogRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogRecord.ProtoReflect.Descriptor instead.
 func (*LogRecord) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{9}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *LogRecord) GetTimestampNs() int64 {
@@ -995,7 +1290,7 @@ type Span struct {
 
 func (x *Span) Reset() {
 	*x = Span{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[10]
+	mi := &file_proto_v2_ingest_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1007,7 +1302,7 @@ func (x *Span) String() string {
 func (*Span) ProtoMessage() {}
 
 func (x *Span) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[10]
+	mi := &file_proto_v2_ingest_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1020,7 +1315,7 @@ func (x *Span) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Span.ProtoReflect.Descriptor instead.
 func (*Span) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{10}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Span) GetTraceId() string {
@@ -1181,7 +1476,7 @@ type Span_Event struct {
 
 func (x *Span_Event) Reset() {
 	*x = Span_Event{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[15]
+	mi := &file_proto_v2_ingest_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1488,7 @@ func (x *Span_Event) String() string {
 func (*Span_Event) ProtoMessage() {}
 
 func (x *Span_Event) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[15]
+	mi := &file_proto_v2_ingest_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1501,7 @@ func (x *Span_Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Span_Event.ProtoReflect.Descriptor instead.
 func (*Span_Event) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{10, 1}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{13, 1}
 }
 
 func (x *Span_Event) GetTimeNs() int64 {
@@ -1242,7 +1537,7 @@ type Span_Link struct {
 
 func (x *Span_Link) Reset() {
 	*x = Span_Link{}
-	mi := &file_proto_v2_ingest_proto_msgTypes[16]
+	mi := &file_proto_v2_ingest_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1254,7 +1549,7 @@ func (x *Span_Link) String() string {
 func (*Span_Link) ProtoMessage() {}
 
 func (x *Span_Link) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_ingest_proto_msgTypes[16]
+	mi := &file_proto_v2_ingest_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1267,7 +1562,7 @@ func (x *Span_Link) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Span_Link.ProtoReflect.Descriptor instead.
 func (*Span_Link) Descriptor() ([]byte, []int) {
-	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{10, 2}
+	return file_proto_v2_ingest_proto_rawDescGZIP(), []int{13, 2}
 }
 
 func (x *Span_Link) GetTraceId() string {
@@ -1316,6 +1611,28 @@ const file_proto_v2_ingest_proto_rawDesc = "" +
 	"\afeature\x18\x04 \x01(\tR\afeature\x12G\n" +
 	"\x06labels\x18\x05 \x03(\v2/.featuretrace.ingest.v2.MetricPoint.LabelsEntryR\x06labels\x12\x14\n" +
 	"\x05value\x18\x06 \x01(\x01R\x05value\x12#\n" +
+	"\rbucket_counts\x18\a \x03(\x04R\fbucketCounts\x12\x10\n" +
+	"\x03sum\x18\b \x01(\x01R\x03sum\x12,\n" +
+	"\x12exemplar_trace_ids\x18\t \x03(\tR\x10exemplarTraceIds\x1a9\n" +
+	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"T\n" +
+	"\x15SendAppMetricsRequest\x12;\n" +
+	"\ametrics\x18\x01 \x03(\v2!.featuretrace.ingest.v2.AppMetricR\ametrics\"\xcd\x01\n" +
+	"\tAppMetric\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x126\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\".featuretrace.ingest.v2.MetricKindR\x04kind\x12\x12\n" +
+	"\x04unit\x18\x03 \x01(\tR\x04unit\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x12>\n" +
+	"\x06points\x18\x05 \x03(\v2&.featuretrace.ingest.v2.AppMetricPointR\x06points\"\x87\x03\n" +
+	"\x0eAppMetricPoint\x12\"\n" +
+	"\rstart_time_ns\x18\x01 \x01(\x03R\vstartTimeNs\x12\x1d\n" +
+	"\n" +
+	"interval_s\x18\x02 \x01(\rR\tintervalS\x12\x18\n" +
+	"\afeature\x18\x03 \x01(\tR\afeature\x12J\n" +
+	"\x06labels\x18\x04 \x03(\v22.featuretrace.ingest.v2.AppMetricPoint.LabelsEntryR\x06labels\x12\x14\n" +
+	"\x05value\x18\x05 \x01(\x01R\x05value\x12\x16\n" +
+	"\x06bounds\x18\x06 \x03(\x01R\x06bounds\x12#\n" +
 	"\rbucket_counts\x18\a \x03(\x04R\fbucketCounts\x12\x10\n" +
 	"\x03sum\x18\b \x01(\x01R\x03sum\x12,\n" +
 	"\x12exemplar_trace_ids\x18\t \x03(\tR\x10exemplarTraceIds\x1a9\n" +
@@ -1445,10 +1762,17 @@ const file_proto_v2_ingest_proto_rawDesc = "" +
 	"StatusCode\x12\x15\n" +
 	"\x11STATUS_CODE_UNSET\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_CODE_OK\x10\x01\x12\x15\n" +
-	"\x11STATUS_CODE_ERROR\x10\x022\xac\x02\n" +
+	"\x11STATUS_CODE_ERROR\x10\x02*t\n" +
+	"\n" +
+	"MetricKind\x12\x1b\n" +
+	"\x17METRIC_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13METRIC_KIND_COUNTER\x10\x01\x12\x15\n" +
+	"\x11METRIC_KIND_GAUGE\x10\x02\x12\x19\n" +
+	"\x15METRIC_KIND_HISTOGRAM\x10\x032\x9a\x03\n" +
 	"\rIngestService\x12Q\n" +
 	"\x04Send\x12#.featuretrace.ingest.v2.SendRequest\x1a$.featuretrace.ingest.v2.SendResponse\x12f\n" +
-	"\vSendMetrics\x12*.featuretrace.ingest.v2.SendMetricsRequest\x1a+.featuretrace.ingest.v2.SendMetricsResponse\x12`\n" +
+	"\vSendMetrics\x12*.featuretrace.ingest.v2.SendMetricsRequest\x1a+.featuretrace.ingest.v2.SendMetricsResponse\x12l\n" +
+	"\x0eSendAppMetrics\x12-.featuretrace.ingest.v2.SendAppMetricsRequest\x1a+.featuretrace.ingest.v2.SendMetricsResponse\x12`\n" +
 	"\tGetPolicy\x12(.featuretrace.ingest.v2.GetPolicyRequest\x1a).featuretrace.ingest.v2.GetPolicyResponseB#Z!featuretrace.io/proto/v2;ingestv2b\x06proto3"
 
 var (
@@ -1463,58 +1787,69 @@ func file_proto_v2_ingest_proto_rawDescGZIP() []byte {
 	return file_proto_v2_ingest_proto_rawDescData
 }
 
-var file_proto_v2_ingest_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_proto_v2_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_proto_v2_ingest_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_proto_v2_ingest_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_proto_v2_ingest_proto_goTypes = []any{
-	(Span_SpanKind)(0),          // 0: featuretrace.ingest.v2.Span.SpanKind
-	(Span_StatusCode)(0),        // 1: featuretrace.ingest.v2.Span.StatusCode
-	(*SendMetricsRequest)(nil),  // 2: featuretrace.ingest.v2.SendMetricsRequest
-	(*SendMetricsResponse)(nil), // 3: featuretrace.ingest.v2.SendMetricsResponse
-	(*MetricPoint)(nil),         // 4: featuretrace.ingest.v2.MetricPoint
-	(*GetPolicyRequest)(nil),    // 5: featuretrace.ingest.v2.GetPolicyRequest
-	(*GetPolicyResponse)(nil),   // 6: featuretrace.ingest.v2.GetPolicyResponse
-	(*AgentInfo)(nil),           // 7: featuretrace.ingest.v2.AgentInfo
-	(*PolicyRule)(nil),          // 8: featuretrace.ingest.v2.PolicyRule
-	(*SendRequest)(nil),         // 9: featuretrace.ingest.v2.SendRequest
-	(*SendResponse)(nil),        // 10: featuretrace.ingest.v2.SendResponse
-	(*LogRecord)(nil),           // 11: featuretrace.ingest.v2.LogRecord
-	(*Span)(nil),                // 12: featuretrace.ingest.v2.Span
-	nil,                         // 13: featuretrace.ingest.v2.MetricPoint.LabelsEntry
-	nil,                         // 14: featuretrace.ingest.v2.AgentInfo.LabelsEntry
-	nil,                         // 15: featuretrace.ingest.v2.LogRecord.MetadataEntry
-	nil,                         // 16: featuretrace.ingest.v2.Span.AttributesEntry
-	(*Span_Event)(nil),          // 17: featuretrace.ingest.v2.Span.Event
-	(*Span_Link)(nil),           // 18: featuretrace.ingest.v2.Span.Link
-	nil,                         // 19: featuretrace.ingest.v2.Span.Event.AttributesEntry
-	nil,                         // 20: featuretrace.ingest.v2.Span.Link.AttributesEntry
+	(MetricKind)(0),               // 0: featuretrace.ingest.v2.MetricKind
+	(Span_SpanKind)(0),            // 1: featuretrace.ingest.v2.Span.SpanKind
+	(Span_StatusCode)(0),          // 2: featuretrace.ingest.v2.Span.StatusCode
+	(*SendMetricsRequest)(nil),    // 3: featuretrace.ingest.v2.SendMetricsRequest
+	(*SendMetricsResponse)(nil),   // 4: featuretrace.ingest.v2.SendMetricsResponse
+	(*MetricPoint)(nil),           // 5: featuretrace.ingest.v2.MetricPoint
+	(*SendAppMetricsRequest)(nil), // 6: featuretrace.ingest.v2.SendAppMetricsRequest
+	(*AppMetric)(nil),             // 7: featuretrace.ingest.v2.AppMetric
+	(*AppMetricPoint)(nil),        // 8: featuretrace.ingest.v2.AppMetricPoint
+	(*GetPolicyRequest)(nil),      // 9: featuretrace.ingest.v2.GetPolicyRequest
+	(*GetPolicyResponse)(nil),     // 10: featuretrace.ingest.v2.GetPolicyResponse
+	(*AgentInfo)(nil),             // 11: featuretrace.ingest.v2.AgentInfo
+	(*PolicyRule)(nil),            // 12: featuretrace.ingest.v2.PolicyRule
+	(*SendRequest)(nil),           // 13: featuretrace.ingest.v2.SendRequest
+	(*SendResponse)(nil),          // 14: featuretrace.ingest.v2.SendResponse
+	(*LogRecord)(nil),             // 15: featuretrace.ingest.v2.LogRecord
+	(*Span)(nil),                  // 16: featuretrace.ingest.v2.Span
+	nil,                           // 17: featuretrace.ingest.v2.MetricPoint.LabelsEntry
+	nil,                           // 18: featuretrace.ingest.v2.AppMetricPoint.LabelsEntry
+	nil,                           // 19: featuretrace.ingest.v2.AgentInfo.LabelsEntry
+	nil,                           // 20: featuretrace.ingest.v2.LogRecord.MetadataEntry
+	nil,                           // 21: featuretrace.ingest.v2.Span.AttributesEntry
+	(*Span_Event)(nil),            // 22: featuretrace.ingest.v2.Span.Event
+	(*Span_Link)(nil),             // 23: featuretrace.ingest.v2.Span.Link
+	nil,                           // 24: featuretrace.ingest.v2.Span.Event.AttributesEntry
+	nil,                           // 25: featuretrace.ingest.v2.Span.Link.AttributesEntry
 }
 var file_proto_v2_ingest_proto_depIdxs = []int32{
-	4,  // 0: featuretrace.ingest.v2.SendMetricsRequest.points:type_name -> featuretrace.ingest.v2.MetricPoint
-	13, // 1: featuretrace.ingest.v2.MetricPoint.labels:type_name -> featuretrace.ingest.v2.MetricPoint.LabelsEntry
-	7,  // 2: featuretrace.ingest.v2.GetPolicyRequest.agent:type_name -> featuretrace.ingest.v2.AgentInfo
-	8,  // 3: featuretrace.ingest.v2.GetPolicyResponse.rules:type_name -> featuretrace.ingest.v2.PolicyRule
-	14, // 4: featuretrace.ingest.v2.AgentInfo.labels:type_name -> featuretrace.ingest.v2.AgentInfo.LabelsEntry
-	11, // 5: featuretrace.ingest.v2.SendRequest.logs:type_name -> featuretrace.ingest.v2.LogRecord
-	12, // 6: featuretrace.ingest.v2.SendRequest.spans:type_name -> featuretrace.ingest.v2.Span
-	15, // 7: featuretrace.ingest.v2.LogRecord.metadata:type_name -> featuretrace.ingest.v2.LogRecord.MetadataEntry
-	0,  // 8: featuretrace.ingest.v2.Span.kind:type_name -> featuretrace.ingest.v2.Span.SpanKind
-	1,  // 9: featuretrace.ingest.v2.Span.status_code:type_name -> featuretrace.ingest.v2.Span.StatusCode
-	16, // 10: featuretrace.ingest.v2.Span.attributes:type_name -> featuretrace.ingest.v2.Span.AttributesEntry
-	17, // 11: featuretrace.ingest.v2.Span.events:type_name -> featuretrace.ingest.v2.Span.Event
-	18, // 12: featuretrace.ingest.v2.Span.links:type_name -> featuretrace.ingest.v2.Span.Link
-	19, // 13: featuretrace.ingest.v2.Span.Event.attributes:type_name -> featuretrace.ingest.v2.Span.Event.AttributesEntry
-	20, // 14: featuretrace.ingest.v2.Span.Link.attributes:type_name -> featuretrace.ingest.v2.Span.Link.AttributesEntry
-	9,  // 15: featuretrace.ingest.v2.IngestService.Send:input_type -> featuretrace.ingest.v2.SendRequest
-	2,  // 16: featuretrace.ingest.v2.IngestService.SendMetrics:input_type -> featuretrace.ingest.v2.SendMetricsRequest
-	5,  // 17: featuretrace.ingest.v2.IngestService.GetPolicy:input_type -> featuretrace.ingest.v2.GetPolicyRequest
-	10, // 18: featuretrace.ingest.v2.IngestService.Send:output_type -> featuretrace.ingest.v2.SendResponse
-	3,  // 19: featuretrace.ingest.v2.IngestService.SendMetrics:output_type -> featuretrace.ingest.v2.SendMetricsResponse
-	6,  // 20: featuretrace.ingest.v2.IngestService.GetPolicy:output_type -> featuretrace.ingest.v2.GetPolicyResponse
-	18, // [18:21] is the sub-list for method output_type
-	15, // [15:18] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	5,  // 0: featuretrace.ingest.v2.SendMetricsRequest.points:type_name -> featuretrace.ingest.v2.MetricPoint
+	17, // 1: featuretrace.ingest.v2.MetricPoint.labels:type_name -> featuretrace.ingest.v2.MetricPoint.LabelsEntry
+	7,  // 2: featuretrace.ingest.v2.SendAppMetricsRequest.metrics:type_name -> featuretrace.ingest.v2.AppMetric
+	0,  // 3: featuretrace.ingest.v2.AppMetric.kind:type_name -> featuretrace.ingest.v2.MetricKind
+	8,  // 4: featuretrace.ingest.v2.AppMetric.points:type_name -> featuretrace.ingest.v2.AppMetricPoint
+	18, // 5: featuretrace.ingest.v2.AppMetricPoint.labels:type_name -> featuretrace.ingest.v2.AppMetricPoint.LabelsEntry
+	11, // 6: featuretrace.ingest.v2.GetPolicyRequest.agent:type_name -> featuretrace.ingest.v2.AgentInfo
+	12, // 7: featuretrace.ingest.v2.GetPolicyResponse.rules:type_name -> featuretrace.ingest.v2.PolicyRule
+	19, // 8: featuretrace.ingest.v2.AgentInfo.labels:type_name -> featuretrace.ingest.v2.AgentInfo.LabelsEntry
+	15, // 9: featuretrace.ingest.v2.SendRequest.logs:type_name -> featuretrace.ingest.v2.LogRecord
+	16, // 10: featuretrace.ingest.v2.SendRequest.spans:type_name -> featuretrace.ingest.v2.Span
+	20, // 11: featuretrace.ingest.v2.LogRecord.metadata:type_name -> featuretrace.ingest.v2.LogRecord.MetadataEntry
+	1,  // 12: featuretrace.ingest.v2.Span.kind:type_name -> featuretrace.ingest.v2.Span.SpanKind
+	2,  // 13: featuretrace.ingest.v2.Span.status_code:type_name -> featuretrace.ingest.v2.Span.StatusCode
+	21, // 14: featuretrace.ingest.v2.Span.attributes:type_name -> featuretrace.ingest.v2.Span.AttributesEntry
+	22, // 15: featuretrace.ingest.v2.Span.events:type_name -> featuretrace.ingest.v2.Span.Event
+	23, // 16: featuretrace.ingest.v2.Span.links:type_name -> featuretrace.ingest.v2.Span.Link
+	24, // 17: featuretrace.ingest.v2.Span.Event.attributes:type_name -> featuretrace.ingest.v2.Span.Event.AttributesEntry
+	25, // 18: featuretrace.ingest.v2.Span.Link.attributes:type_name -> featuretrace.ingest.v2.Span.Link.AttributesEntry
+	13, // 19: featuretrace.ingest.v2.IngestService.Send:input_type -> featuretrace.ingest.v2.SendRequest
+	3,  // 20: featuretrace.ingest.v2.IngestService.SendMetrics:input_type -> featuretrace.ingest.v2.SendMetricsRequest
+	6,  // 21: featuretrace.ingest.v2.IngestService.SendAppMetrics:input_type -> featuretrace.ingest.v2.SendAppMetricsRequest
+	9,  // 22: featuretrace.ingest.v2.IngestService.GetPolicy:input_type -> featuretrace.ingest.v2.GetPolicyRequest
+	14, // 23: featuretrace.ingest.v2.IngestService.Send:output_type -> featuretrace.ingest.v2.SendResponse
+	4,  // 24: featuretrace.ingest.v2.IngestService.SendMetrics:output_type -> featuretrace.ingest.v2.SendMetricsResponse
+	4,  // 25: featuretrace.ingest.v2.IngestService.SendAppMetrics:output_type -> featuretrace.ingest.v2.SendMetricsResponse
+	10, // 26: featuretrace.ingest.v2.IngestService.GetPolicy:output_type -> featuretrace.ingest.v2.GetPolicyResponse
+	23, // [23:27] is the sub-list for method output_type
+	19, // [19:23] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_proto_v2_ingest_proto_init() }
@@ -1527,8 +1862,8 @@ func file_proto_v2_ingest_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v2_ingest_proto_rawDesc), len(file_proto_v2_ingest_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   19,
+			NumEnums:      3,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
