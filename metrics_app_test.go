@@ -15,6 +15,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	dto "github.com/prometheus/client_model/go"
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	commonv1 "go.opentelemetry.io/proto/otlp/common/v1"
 	metricsv1 "go.opentelemetry.io/proto/otlp/metrics/v1"
@@ -338,6 +339,53 @@ func TestAppIntervalFollowsTheSource(t *testing.T) {
 	}
 }
 
+// An application and the agent on the same beat: exports a moment before and
+// after each flush still count once per interval. What arrived early is not
+// lost, and more frequent exports stay where they are.
+func TestAppExportsOnTheBeat(t *testing.T) {
+	c := newAppClock(t, nil)
+	began, start, total := c.now, c.now, 0.0
+	export := func(at time.Duration) {
+		c.now = start.Add(at)
+		total += 10
+		c.export(pod("orders", "a"), c.counter("placed", began.Add(time.Millisecond), total, nil))
+	}
+	var got []float64
+	flush := func(n int) {
+		c.now = start.Add(time.Duration(n) * tick)
+		got = append(got, c.flush(0)["placed service=orders"].GetValue())
+	}
+	late, early := 5*time.Millisecond, -5*time.Millisecond
+	for n, jitter := range []time.Duration{late, early, early, late, late, early, late} {
+		// The export of beat n, then the flush of beat n, or the other way.
+		if n > 0 && jitter > 0 {
+			flush(n)
+		}
+		export(time.Duration(n)*tick + jitter)
+		if n > 0 && jitter < 0 {
+			flush(n)
+		}
+	}
+	flush(7)
+	flush(8)
+	if want := []float64{10, 10, 10, 10, 10, 10, 10, 0}; !reflect.DeepEqual(got, want) {
+		t.Errorf("per interval %v, want %v", got, want)
+	}
+
+	c = newAppClock(t, nil)
+	began, start, total, got = c.now, c.now, 0, nil
+	for at := 5 * time.Second; at <= 25*time.Second; at += 5 * time.Second {
+		if at == 15*time.Second {
+			flush(1)
+		}
+		export(at + time.Millisecond)
+	}
+	flush(2)
+	if want := []float64{20, 30}; !reflect.DeepEqual(got, want) {
+		t.Errorf("every 5 seconds: per interval %v, want %v", got, want)
+	}
+}
+
 func TestAppLabelsAreBounded(t *testing.T) {
 	labels := map[string]string{"long": strings.Repeat("x", 1000), "bad": "a\xffb"}
 	for i := range 30 {
@@ -447,6 +495,28 @@ func TestScrape(t *testing.T) {
 
 	failing = true
 	wantValues(t, read(), map[string]float64{up: 0})
+}
+
+func TestScrapedUnits(t *testing.T) {
+	for _, c := range []struct {
+		name, declared string
+		kind           dto.MetricType
+		want           string
+	}{
+		{"http_request_duration_seconds", "", dto.MetricType_HISTOGRAM, "s"},
+		{"node_cpu_seconds_total", "", dto.MetricType_COUNTER, "s"},
+		{"node_memory_free_bytes", "", dto.MetricType_GAUGE, "By"},
+		{"process_start_time_seconds", "", dto.MetricType_GAUGE, ""},
+		{"http_requests_total", "", dto.MetricType_COUNTER, ""},
+		{"up", "", dto.MetricType_GAUGE, ""},
+		{"lag", "seconds", dto.MetricType_GAUGE, "s"},
+		{"power", "watts", dto.MetricType_GAUGE, "watts"},
+	} {
+		f := &dto.MetricFamily{Name: &c.name, Type: &c.kind, Unit: &c.declared}
+		if got := scrapedUnit(f); got != c.want {
+			t.Errorf("%s: unit %q, want %q", c.name, got, c.want)
+		}
+	}
 }
 
 func TestScrapeConfig(t *testing.T) {

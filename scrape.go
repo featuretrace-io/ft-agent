@@ -237,7 +237,7 @@ func scrapedMetrics(job ScrapeConfig, instance string, families map[string]*dto.
 	sort.Strings(names)
 	for _, name := range names {
 		f := families[name]
-		m := &metricsv1.Metric{Name: name, Description: f.GetHelp(), Unit: f.GetUnit()}
+		m := &metricsv1.Metric{Name: name, Description: f.GetHelp(), Unit: scrapedUnit(f)}
 		switch f.GetType() {
 		case dto.MetricType_COUNTER:
 			sum := &metricsv1.Sum{IsMonotonic: true, AggregationTemporality: metricsv1.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE}
@@ -279,6 +279,33 @@ func scrapedMetrics(job ScrapeConfig, instance string, families map[string]*dto.
 		Resource:     &resourcev1.Resource{Attributes: resource},
 		ScopeMetrics: []*metricsv1.ScopeMetrics{{Scope: &commonv1.InstrumentationScope{Name: "prometheus"}, Metrics: metrics}},
 	}}}
+}
+
+// prometheusUnits are the units Prometheus writes out at the end of a name,
+// as OpenTelemetry abbreviates them.
+var prometheusUnits = map[string]string{
+	"seconds": "s", "milliseconds": "ms", "bytes": "By", "ratio": "1", "percent": "%", "celsius": "Cel",
+}
+
+// scrapedUnit is the unit a metric declares, or else the one in its name:
+// Prometheus's text format has no other place for it.
+func scrapedUnit(f *dto.MetricFamily) string {
+	name := strings.TrimSuffix(f.GetName(), "_total")
+	unit := f.GetUnit()
+	if unit == "" {
+		unit = name[strings.LastIndex(name, "_")+1:]
+		if _, known := prometheusUnits[unit]; !known {
+			return ""
+		}
+		// A moment, such as process_start_time_seconds, is not a duration.
+		if f.GetType() == dto.MetricType_GAUGE && (strings.HasSuffix(name, "_time_seconds") || strings.HasSuffix(name, "_timestamp_seconds")) {
+			return ""
+		}
+	}
+	if short, ok := prometheusUnits[unit]; ok {
+		return short
+	}
+	return unit
 }
 
 // histogramPoint undoes Prometheus's cumulative buckets: each of its

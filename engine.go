@@ -223,7 +223,7 @@ func (p *Engine) setFeatureTrace(exporter recordExporter) {
 	}
 	if m, ok := exporter.(appMetricsExporter); ok && p.cfg.Metrics.On() {
 		p.appMetrics = m
-		p.app = newAppAggregator(time.Now(), p.cfg.Metrics.AppMaxSeries)
+		p.app = newAppAggregator(time.Now(), p.cfg.Metrics.AppMaxSeries, p.cfg.Metrics.Interval)
 	}
 	if c, ok := exporter.(policyClient); ok && p.cfg.FeatureTrace.Pulls() {
 		p.policies = c
@@ -331,6 +331,7 @@ func (p *Engine) Run(ctx context.Context) error {
 	wg.Wait()
 	p.Flush(p.now())
 	p.FlushMetrics(p.now())
+	p.flushAppMetrics(p.now()) // what had arrived for the next interval
 	if !p.waitExports(shutdownDrain) {
 		s := p.Snapshot()
 		log.Printf("featuretrace-agent stopped with %d batches (%d bytes) still queued for export", s.ExportQueueBatches, s.ExportQueueBytes)

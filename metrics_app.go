@@ -109,6 +109,11 @@ type runningTotal struct {
 type appSource struct {
 	first, last time.Time
 	period      time.Duration // between its last two exports
+
+	// slot is the interval its last export counts in, and since the time of
+	// the first export that did.
+	slot  int64
+	since time.Time
 }
 
 // appSeries is one series of the interval, as it is sent.
@@ -133,10 +138,14 @@ type appAggregator struct {
 	mu        sync.Mutex
 	born      time.Time
 	start     time.Time
+	every     time.Duration // between flushes
+	slot      int64         // the number of this interval
 	maxSeries int
 	sources   map[string]*appSource
 	totals    map[string]*runningTotal
 	series    map[string]*appSeries
+	// next is what already arrived for the interval after this one.
+	next map[string]*appSeries
 
 	received int64 // data points, since the start
 	active   int   // series of the last flush
@@ -145,12 +154,13 @@ type appAggregator struct {
 	refused  int64 // points that cannot be sent, since the last flush
 }
 
-func newAppAggregator(now time.Time, maxSeries int) *appAggregator {
+func newAppAggregator(now time.Time, maxSeries int, every time.Duration) *appAggregator {
 	return &appAggregator{
-		born: now, start: now, maxSeries: maxSeries,
+		born: now, start: now, every: every, maxSeries: maxSeries,
 		sources: map[string]*appSource{},
 		totals:  map[string]*runningTotal{},
 		series:  map[string]*appSeries{},
+		next:    map[string]*appSeries{},
 	}
 }
 
@@ -192,16 +202,29 @@ func (p *Engine) IngestMetrics(req *colmetricspb.ExportMetricsServiceRequest, no
 	}
 }
 
-// arrived notes an export of a source, and how long after the one before.
+// arrived notes an export of a source, how long after the one before, and
+// the interval it counts in.
+//
+// An application usually exports as often as the agent flushes. When both
+// happen at about the same moment, one interval would get two exports and
+// another none, and a steady rate would look like a saw. So an export a whole
+// interval after one that is already counted here is the next interval's.
 func (a *appAggregator) arrived(source string, now time.Time) {
 	s := a.sources[source]
 	if s == nil {
-		a.sources[source] = &appSource{first: now, last: now}
+		a.sources[source] = &appSource{first: now, last: now, slot: a.slot, since: now}
 		return
 	}
-	if since := now.Sub(s.last); since >= time.Second {
-		s.period = since
-		s.last = now
+	since := now.Sub(s.last)
+	if since < time.Second {
+		return // the rest of the same export
+	}
+	s.period, s.last = since, now
+	switch {
+	case s.slot < a.slot:
+		s.slot, s.since = a.slot, now
+	case s.slot == a.slot && now.Sub(s.since) >= a.every*9/10:
+		s.slot, s.since = a.slot+1, now
 	}
 }
 
@@ -219,10 +242,14 @@ func (a *appAggregator) add(m measurement, resource map[string]string, now time.
 		return // nothing happened, or a counter that went down
 	}
 
+	src, into := a.sources[m.source], a.series
+	if src != nil && src.slot > a.slot {
+		into = a.next
+	}
 	labels := outputLabels(m, resource)
 	key := seriesKeyOf(m, labels)
-	s := a.series[key]
-	if s == nil && len(a.series) >= a.maxSeries {
+	s := into[key]
+	if s == nil && len(into) >= a.maxSeries {
 		a.folded++
 		a.foldedAl++
 		if m.kind == pb.MetricKind_METRIC_KIND_GAUGE {
@@ -234,14 +261,14 @@ func (a *appAggregator) add(m measurement, resource map[string]string, now time.
 			labels[labelService] = clip(service, maxLabelValue)
 		}
 		key = seriesKeyOf(m, labels)
-		s = a.series[key]
+		s = into[key]
 	}
 	if s == nil {
 		s = &appSeries{name: m.name, unit: clip(m.unit, 64), description: clip(m.description, maxDescription),
 			kind: m.kind, feature: clip(m.feature, maxLabelValue), labels: labels, bounds: m.bounds}
-		a.series[key] = s
+		into[key] = s
 	}
-	if src := a.sources[m.source]; src != nil && src.period > s.period {
+	if src != nil && src.period > s.period {
 		s.period = src.period
 	}
 	switch m.kind {
@@ -352,21 +379,22 @@ func (a *appAggregator) flush(now time.Time, kept func(traceID string) bool) []*
 			delete(a.sources, id)
 		}
 	}
-	a.active = len(a.series)
-	start, interval := a.start, now.Sub(a.start)
-	a.start = now
-	if len(a.series) == 0 {
+	start, interval, series := a.start, now.Sub(a.start), a.series
+	a.start, a.slot = now, a.slot+1
+	a.series, a.next = a.next, map[string]*appSeries{}
+	a.active = len(series)
+	if len(series) == 0 {
 		return nil
 	}
 
-	keys := make([]string, 0, len(a.series))
-	for k := range a.series {
+	keys := make([]string, 0, len(series))
+	for k := range series {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys) // by name first, so a metric's series are together
 	var out []*pb.AppMetric
 	for _, k := range keys {
-		s := a.series[k]
+		s := series[k]
 		last := len(out) - 1
 		if last < 0 || out[last].Name != s.name || out[last].Kind != s.kind || out[last].Unit != s.unit {
 			out = append(out, &pb.AppMetric{Name: s.name, Kind: s.kind, Unit: s.unit, Description: s.description})
@@ -389,7 +417,6 @@ func (a *appAggregator) flush(now time.Time, kept func(traceID string) bool) []*
 		}
 		out[last].Points = append(out[last].Points, pt)
 	}
-	a.series = map[string]*appSeries{}
 	return out
 }
 
