@@ -17,7 +17,7 @@ docker run --rm -p 4317:4317 -p 4318:4318 \
   -e FEATURETRACE_AGENT_ENDPOINT=acme.ingest.featuretrace.io:443 \
   -e FEATURETRACE_AGENT_API_KEY=ftk_... \
   -e FEATURETRACE_AGENT_DRY_RUN=true \
-  ghcr.io/featuretrace-io/ft-agent:0.1
+  ghcr.io/featuretrace-io/ft-agent:0.2
 ```
 
 The image is public, for amd64 and arm64. `docker build -t featuretrace-agent .` builds the same thing from this repository.
@@ -48,7 +48,7 @@ docker run --rm -p 4317:4317 -p 4318:4318 \
   -e FEATURETRACE_AGENT_DOCKER=true \
   -e FEATURETRACE_AGENT_ENDPOINT=acme.ingest.featuretrace.io:443 \
   -e FEATURETRACE_AGENT_API_KEY=ftk_... \
-  ghcr.io/featuretrace-io/ft-agent:0.1
+  ghcr.io/featuretrace-io/ft-agent:0.2
 
 # Kubernetes: a DaemonSet that reads annotated pods
 kubectl create secret generic featuretrace-api-key --from-literal=api-key=ftk_...
