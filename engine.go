@@ -840,6 +840,7 @@ func (p *Engine) observeRequest(h heldSpan, feature, traceID string, exported, e
 	r := request{
 		feature:     feature,
 		service:     first(res["service.name"], attrs["service.name"]),
+		version:     versionOf(res, attrs),
 		route:       routeOf(h.span.GetName(), attrs),
 		statusClass: class,
 		failed:      failed,

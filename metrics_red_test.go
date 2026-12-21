@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -148,6 +149,38 @@ func TestREDCountsEveryRequestBeforeSampling(t *testing.T) {
 	e.waitExports(time.Second)
 	if len(out.points) != before {
 		t.Fatal("an empty interval was sent")
+	}
+}
+
+// The resource's service.version is a label of the request metrics, so
+// FeatureTrace sees a new version go out; two versions are two series.
+func TestREDLabelsTheServiceVersion(t *testing.T) {
+	e, out := newFullEngine(t, Config{Policy: Policy{Rules: []Rule{{Name: "all", Type: RuleSample, Rate: 1}}}})
+	old := serverSpan("c0000000000000000000000000000001", tracev1.Status_STATUS_CODE_OK, 20*time.Millisecond, "200")
+	next := serverSpan("c0000000000000000000000000000002", tracev1.Status_STATUS_CODE_ERROR, 20*time.Millisecond, "500")
+	plain := serverSpan("c0000000000000000000000000000003", tracev1.Status_STATUS_CODE_OK, 20*time.Millisecond, "200")
+	e.IngestTraces(fromService("pay", map[string]string{"service.version": "2.4.0"}, old), t0)
+	e.IngestTraces(fromService("pay", map[string]string{"service.version": " 2.4.1 "}, next), t0)
+	e.IngestTraces(fromService("pay", map[string]string{"service.version": strings.Repeat("v", 100)}, plain), t0)
+	e.Tick(t0.Add(time.Minute))
+	e.FlushMetrics(t0.Add(time.Minute))
+	if !e.waitExports(time.Second) {
+		t.Fatal("metrics not sent")
+	}
+	for version, want := range map[string]float64{"2.4.0": 1, "2.4.1": 1, strings.Repeat("v", maxVersion): 1} {
+		if n, _ := out.sum(metricRequests, "checkout", map[string]string{"service": "pay", "version": version}); n != want {
+			t.Errorf("requests of %q: %v, want %v", version, n, want)
+		}
+	}
+	if n, _ := out.sum(metricErrors, "checkout", map[string]string{"version": "2.4.1"}); n != 1 {
+		t.Errorf("errors of 2.4.1: %v", n)
+	}
+	if n, _ := out.sum(metricDuration, "checkout", map[string]string{"version": "2.4.0"}); n != 1 {
+		t.Errorf("durations of 2.4.0: %v", n)
+	}
+	// Kept and dropped counts are by rule, not by version.
+	if _, p := out.sum(metricTracesKept, "checkout", nil); p == nil || p.Labels["version"] != "" {
+		t.Errorf("traces_kept %+v", p)
 	}
 }
 

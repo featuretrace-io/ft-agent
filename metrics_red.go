@@ -17,9 +17,13 @@ import (
 // Every entry span (server and consumer spans, and root spans) counts once,
 // when its trace is decided, kept or not:
 //
-//	requests     {feature, service, route, status_class, edge}
-//	errors       {feature, service, route, edge}
-//	duration_ms  {feature, service, route, edge}  histogram over durationBoundsMs
+//	requests     {feature, service, version, route, status_class, edge}
+//	errors       {feature, service, version, route, edge}
+//	duration_ms  {feature, service, version, route, edge}  histogram over durationBoundsMs
+//
+// version is the resource's service.version, when the application sets it
+// (OTEL_RESOURCE_ATTRIBUTES=service.version=2.4.1): FeatureTrace takes the
+// first time it sees a version as a deploy, and compares before and after.
 //
 // edge="true" marks an entry span whose parent is not in the trace as the
 // agent sees it: where the request came in. A request that crosses four
@@ -44,6 +48,7 @@ const (
 	// otherRoute takes the routes past metrics.max_series.
 	otherRoute = "__other__"
 	maxRoute   = 128
+	maxVersion = 64
 	exemplars  = 5
 )
 
@@ -56,8 +61,8 @@ var durationBoundsMs = []float64{
 }
 
 type seriesKey struct {
-	metric, feature, service, route, statusClass, rule string
-	edge                                               bool
+	metric, feature, service, version, route, statusClass, rule string
+	edge                                                        bool
 }
 
 type exemplar struct {
@@ -127,11 +132,11 @@ func (acc *accumulator) addExemplar(traceID string, score float64) {
 
 // request is what one entry span contributes.
 type request struct {
-	feature, service, route, statusClass string
-	failed                               bool
-	edge                                 bool
-	durationMs                           float64
-	traceID                              string // set when the trace is kept
+	feature, service, version, route, statusClass string
+	failed                                        bool
+	edge                                          bool
+	durationMs                                    float64
+	traceID                                       string // set when the trace is kept
 }
 
 func (a *redAggregator) observeRequest(r request) {
@@ -139,14 +144,14 @@ func (a *redAggregator) observeRequest(r request) {
 	if r.failed {
 		score += 1e9
 	}
-	req := a.get(seriesKey{metric: metricRequests, feature: r.feature, service: r.service, route: r.route, statusClass: r.statusClass, edge: r.edge})
+	req := a.get(seriesKey{metric: metricRequests, feature: r.feature, service: r.service, version: r.version, route: r.route, statusClass: r.statusClass, edge: r.edge})
 	req.value++
 	if r.failed {
-		e := a.get(seriesKey{metric: metricErrors, feature: r.feature, service: r.service, route: r.route, edge: r.edge})
+		e := a.get(seriesKey{metric: metricErrors, feature: r.feature, service: r.service, version: r.version, route: r.route, edge: r.edge})
 		e.value++
 		e.addExemplar(r.traceID, score)
 	}
-	d := a.get(seriesKey{metric: metricDuration, feature: r.feature, service: r.service, route: r.route, edge: r.edge})
+	d := a.get(seriesKey{metric: metricDuration, feature: r.feature, service: r.service, version: r.version, route: r.route, edge: r.edge})
 	if d.buckets == nil {
 		d.buckets = make([]uint64, len(durationBoundsMs)+1)
 	}
@@ -193,6 +198,9 @@ func (a *redAggregator) flush(now time.Time) []*pb.MetricPoint {
 		labels := map[string]string{}
 		if k.service != "" {
 			labels["service"] = k.service
+		}
+		if k.version != "" {
+			labels["version"] = k.version
 		}
 		if k.route != "" {
 			labels["route"] = k.route
@@ -295,6 +303,15 @@ func routeOf(name string, attrs map[string]string) string {
 		route = route[:maxRoute]
 	}
 	return route
+}
+
+// versionOf is the service's version, cut to maxVersion.
+func versionOf(res, attrs map[string]string) string {
+	v := strings.TrimSpace(first(res["service.version"], attrs["service.version"]))
+	if len(v) > maxVersion {
+		v = v[:maxVersion]
+	}
+	return v
 }
 
 // statusOf is the span's status class (2xx to 5xx for HTTP, else ok or
