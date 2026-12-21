@@ -79,6 +79,9 @@ type verdict struct {
 	result   Result
 	until    time.Time
 	features featureAssignment
+	// failed holds the error signatures the trace counted, so a late record
+	// does not count one again.
+	failed map[string]bool
 }
 
 type pending struct {
@@ -569,7 +572,7 @@ func (p *Engine) lateVerdict(id string, v verdict, obs observation, now time.Tim
 		if !result.Keep || result.Reason != ReasonError {
 			return v
 		}
-		v = verdict{keep: true, result: result, until: now.Add(p.cfg.DecisionWait), features: v.features}
+		v = verdict{keep: true, result: result, until: now.Add(p.cfg.DecisionWait), features: v.features, failed: v.failed}
 	default:
 		return v
 	}
@@ -747,7 +750,7 @@ func (p *Engine) decideTraceLocked(id string, t *pending, now time.Time, spans *
 			Attributes: features.policyAttrs(t.attrs),
 		})
 	}
-	v := verdict{keep: result.Keep, result: result, until: now.Add(p.cfg.DecisionWait), features: features}
+	v := verdict{keep: result.Keep, result: result, until: now.Add(p.cfg.DecisionWait), features: features, failed: map[string]bool{}}
 	p.verdicts[id] = v
 	p.applyVerdict(v, t.spans, t.logs, true, spans, logs)
 	delete(p.traces, id)
@@ -795,6 +798,9 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 			stampSpan(span, v.result)
 		}
 	}
+	if p.redOn() {
+		p.countFailures(v, spans, logs, traceID, exported)
+	}
 	for i := range logs {
 		m := v.features.forRecord(logs[i].own)
 		p.countFeatureSource(m)
@@ -828,6 +834,50 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 	p.stats.LogsDropped += int64(len(logs))
 	p.stats.BytesDropped += size
 	p.stats.DroppedByReason[v.result.Reason]++
+}
+
+// countFailures counts the failures of a trace's records by signature,
+// each once per trace: the same message from a span and a log line is one
+// failure, read from the record that says the most about it.
+func (p *Engine) countFailures(v verdict, spans []heldSpan, logs []heldLog, traceID string, exported bool) {
+	var found []failure
+	add := func(f failure) {
+		for i, g := range found {
+			if g.service == f.service && g.message == f.message {
+				if f.richness() > g.richness() {
+					f.feature = g.feature
+					found[i] = f
+				}
+				return
+			}
+		}
+		found = append(found, f)
+	}
+	for i := range spans {
+		for _, f := range failuresOfSpan(spans[i]) {
+			f.feature = v.features.forRecord(spans[i].own).name
+			add(f)
+		}
+	}
+	for i := range logs {
+		if f, ok := failureOfLog(logs[i]); ok {
+			f.feature = v.features.forRecord(logs[i].own).name
+			add(f)
+		}
+	}
+	if !exported {
+		traceID = ""
+	}
+	for _, f := range found {
+		key := f.service + "\x00" + f.message
+		if v.failed != nil {
+			if v.failed[key] {
+				continue
+			}
+			v.failed[key] = true
+		}
+		p.red.observeFailure(f, traceID)
+	}
 }
 
 // observeRequest counts one entry span in the RED metrics.
@@ -872,11 +922,14 @@ func (p *Engine) flushRed(now time.Time) {
 	}
 	p.mu.Lock()
 	points := p.red.flush(now)
-	folded := p.red.folded
-	p.red.folded = 0
+	folded, foldedSignatures := p.red.folded, p.red.foldedSignatures
+	p.red.folded, p.red.foldedSignatures = 0, 0
 	p.mu.Unlock()
 	if folded > 0 {
 		log.Printf("featuretrace-agent metrics: %d series folded into route %s (metrics.max_series %d)", folded, otherRoute, p.cfg.Metrics.MaxSeries)
+	}
+	if foldedSignatures > 0 {
+		log.Printf("featuretrace-agent metrics: %d failures counted under signature %q (more than %d signatures in one interval)", foldedSignatures, otherSignature, maxSignatures)
 	}
 	if len(points) == 0 {
 		return

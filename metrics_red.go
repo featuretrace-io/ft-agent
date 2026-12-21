@@ -30,6 +30,8 @@ import (
 // services is four entry spans and one edge, so a feature's request count
 // is its edge spans, and each service's is all of them.
 //
+// error_signatures counts failures by signature (signatures.go).
+//
 // and every decided trace counts once by its primary feature:
 //
 //	traces_kept     {rule}
@@ -63,6 +65,8 @@ var durationBoundsMs = []float64{
 type seriesKey struct {
 	metric, feature, service, version, route, statusClass, rule string
 	edge                                                        bool
+	// Of error_signatures only.
+	signature, typ, message, frame, kind string
 }
 
 type exemplar struct {
@@ -84,10 +88,14 @@ type redAggregator struct {
 	maxSeries int
 	series    map[seriesKey]*accumulator
 	folded    int64 // series folded into __other__ since the start
+	// signatures are those the interval counts; foldedSignatures counted
+	// under otherSignature since the start.
+	signatures       map[string]bool
+	foldedSignatures int64
 }
 
 func newRedAggregator(now time.Time, maxSeries int) *redAggregator {
-	return &redAggregator{start: now, maxSeries: maxSeries, series: map[seriesKey]*accumulator{}}
+	return &redAggregator{start: now, maxSeries: maxSeries, series: map[seriesKey]*accumulator{}, signatures: map[string]bool{}}
 }
 
 func (a *redAggregator) get(k seriesKey) *accumulator {
@@ -179,6 +187,22 @@ func (a *redAggregator) observeTrace(feature string, kept bool, rule, traceID st
 	}
 }
 
+// observeFailure counts one failure of a trace under its signature.
+// traceID is set when the trace is kept.
+func (a *redAggregator) observeFailure(f failure, traceID string) {
+	k := seriesKey{metric: metricErrorSignatures, feature: f.feature, service: f.service, version: f.version,
+		signature: f.id(), typ: f.typ, message: f.message, frame: f.frame, kind: f.kind}
+	if !a.signatures[k.signature] && len(a.signatures) >= maxSignatures {
+		a.foldedSignatures++
+		k = seriesKey{metric: metricErrorSignatures, feature: f.feature, service: f.service, version: f.version,
+			signature: otherSignature, message: "more signatures in one interval than the agent counts"}
+	}
+	a.signatures[k.signature] = true
+	acc := a.get(k)
+	acc.value++
+	acc.addExemplar(traceID, 0)
+}
+
 func bucketOf(ms float64) int {
 	return sort.SearchFloat64s(durationBoundsMs, ms)
 }
@@ -187,6 +211,7 @@ func bucketOf(ms float64) int {
 func (a *redAggregator) flush(now time.Time) []*pb.MetricPoint {
 	if len(a.series) == 0 {
 		a.start = now
+		a.signatures = map[string]bool{}
 		return nil
 	}
 	interval := uint32(now.Sub(a.start).Round(time.Second) / time.Second)
@@ -214,6 +239,11 @@ func (a *redAggregator) flush(now time.Time) []*pb.MetricPoint {
 		if k.edge {
 			labels["edge"] = "true"
 		}
+		for name, v := range map[string]string{"signature": k.signature, "type": k.typ, "message": k.message, "frame": k.frame, "kind": k.kind} {
+			if v != "" {
+				labels[name] = v
+			}
+		}
 		p := &pb.MetricPoint{
 			Metric:      k.metric,
 			StartTimeNs: a.start.UnixNano(),
@@ -239,6 +269,7 @@ func (a *redAggregator) flush(now time.Time) []*pb.MetricPoint {
 		return points[i].Feature < points[j].Feature
 	})
 	a.series = map[seriesKey]*accumulator{}
+	a.signatures = map[string]bool{}
 	a.start = now
 	return points
 }

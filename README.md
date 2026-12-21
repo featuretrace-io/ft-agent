@@ -98,8 +98,11 @@ With a FeatureTrace destination, the agent also counts every request before the 
 | `errors` | feature, service, route, edge |
 | `duration_ms` | the same, as a histogram (5 ms to 60 s), with up to five example trace ids |
 | `traces_kept`, `traces_dropped` | feature, rule |
+| `error_signatures` | feature, service, version, signature, type, message, frame, kind |
 
 A request is a server or consumer span (or a root span). `edge` marks one whose caller this agent does not see: where the request came in. A checkout that crosses four services is four requests, one per service, and one edge, so FeatureTrace counts it once for the feature. Error rate and latency in FeatureTrace come from these, so they do not move when the policy drops more. Routes come from `http.route`, else the span name with ids folded to `{id}`; past `metrics.max_series` series per interval, new routes are folded into `__other__`. `metrics.enabled: false` stops it.
+
+`error_signatures` counts failures by what went wrong, so FeatureTrace can list errors with exact counts while it keeps 5% of the traffic. A failure is an `exception` event on a span, a span with an error status and a message (or an entry span that failed with an HTTP 5xx), or an error or fatal log line. Its signature is the service, the exception type, the message with quoted values, ids, addresses and numbers folded (`card {n} declined for order {s}`), and the first frame of the stack in your own code, without the line number (`PaymentsService.pay (payments/payments.service.js)`). A failure counts once per trace: a span and a log line that say the same thing are one. Past 200 signatures in one interval, new ones count under the signature `other`.
 
 ## Application metrics
 
