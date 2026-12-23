@@ -82,6 +82,8 @@ type verdict struct {
 	// failed holds the error signatures the trace counted, so a late record
 	// does not count one again.
 	failed map[string]bool
+	// spans places the requests that arrive after the decision.
+	spans lineage
 }
 
 type pending struct {
@@ -572,7 +574,7 @@ func (p *Engine) lateVerdict(id string, v verdict, obs observation, now time.Tim
 		if !result.Keep || result.Reason != ReasonError {
 			return v
 		}
-		v = verdict{keep: true, result: result, until: now.Add(p.cfg.DecisionWait), features: v.features, failed: v.failed}
+		v = verdict{keep: true, result: result, until: now.Add(p.cfg.DecisionWait), features: v.features, failed: v.failed, spans: v.spans}
 	default:
 		return v
 	}
@@ -750,7 +752,7 @@ func (p *Engine) decideTraceLocked(id string, t *pending, now time.Time, spans *
 			Attributes: features.policyAttrs(t.attrs),
 		})
 	}
-	v := verdict{keep: result.Keep, result: result, until: now.Add(p.cfg.DecisionWait), features: features, failed: map[string]bool{}}
+	v := verdict{keep: result.Keep, result: result, until: now.Add(p.cfg.DecisionWait), features: features, failed: map[string]bool{}, spans: lineage{}}
 	p.verdicts[id] = v
 	p.applyVerdict(v, t.spans, t.logs, true, spans, logs)
 	delete(p.traces, id)
@@ -780,17 +782,18 @@ func (p *Engine) applyVerdict(v verdict, spans []heldSpan, logs []heldLog, count
 		}
 		p.red.observeTrace(v.features.primary.name, v.keep, v.result.Rule, exemplar, v.result.Reason == ReasonError)
 	}
-	// A late span (countTrace false) arrives without the rest of its trace:
-	// only a root counts as an edge then.
-	var held map[string]bool
-	if p.redOn() && countTrace {
-		held = spanIDs(spans)
+	held := v.spans
+	if held == nil { // spans with no trace id
+		held = lineage{}
+	}
+	if p.redOn() {
+		held.add(spans, v.features)
 	}
 	for i := range spans {
 		m := v.features.forRecord(spans[i].own)
 		p.countFeatureSource(m)
 		if p.redOn() && isEntry(spans[i].span) {
-			p.observeRequest(spans[i], m.name, traceID, exported, isEdge(spans[i].span, held))
+			p.observeRequest(spans[i], m.name, traceID, exported, held.placeOf(spans[i].span, m.name, !countTrace))
 		}
 		if exported {
 			span := spans[i].span
@@ -881,7 +884,7 @@ func (p *Engine) countFailures(v verdict, spans []heldSpan, logs []heldLog, trac
 }
 
 // observeRequest counts one entry span in the RED metrics.
-func (p *Engine) observeRequest(h heldSpan, feature, traceID string, exported, edge bool) {
+func (p *Engine) observeRequest(h heldSpan, feature, traceID string, exported bool, at place) {
 	attrs := map[string]string{}
 	collectAttrs(attrs, h.span.GetAttributes())
 	res := map[string]string{}
@@ -894,7 +897,7 @@ func (p *Engine) observeRequest(h heldSpan, feature, traceID string, exported, e
 		route:       routeOf(h.span.GetName(), attrs),
 		statusClass: class,
 		failed:      failed,
-		edge:        edge,
+		place:       at,
 		durationMs:  spanDurationMs(h.span),
 	}
 	if exported {

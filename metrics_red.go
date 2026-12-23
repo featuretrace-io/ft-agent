@@ -17,18 +17,17 @@ import (
 // Every entry span (server and consumer spans, and root spans) counts once,
 // when its trace is decided, kept or not:
 //
-//	requests     {feature, service, version, route, status_class, edge}
-//	errors       {feature, service, version, route, edge}
-//	duration_ms  {feature, service, version, route, edge}  histogram over durationBoundsMs
+//	requests     {feature, service, version, route, status_class, edge, within}
+//	errors       {feature, service, version, route, edge, within}
+//	duration_ms  {feature, service, version, route, edge, within}  histogram over durationBoundsMs
 //
 // version is the resource's service.version, when the application sets it
 // (OTEL_RESOURCE_ATTRIBUTES=service.version=2.4.1): FeatureTrace takes the
 // first time it sees a version as a deploy, and compares before and after.
 //
-// edge="true" marks an entry span whose parent is not in the trace as the
-// agent sees it: where the request came in. A request that crosses four
-// services is four entry spans and one edge, so a feature's request count
-// is its edge spans, and each service's is all of them.
+// edge and within say what the request is to its feature (place.go). A
+// request that crosses four services is four entry spans, and one request to
+// the feature: the others are within it.
 //
 // error_signatures counts failures by signature (signatures.go).
 //
@@ -64,7 +63,7 @@ var durationBoundsMs = []float64{
 
 type seriesKey struct {
 	metric, feature, service, version, route, statusClass, rule string
-	edge                                                        bool
+	place                                                       place
 	// Of error_signatures only.
 	signature, typ, message, frame, kind string
 }
@@ -142,7 +141,7 @@ func (acc *accumulator) addExemplar(traceID string, score float64) {
 type request struct {
 	feature, service, version, route, statusClass string
 	failed                                        bool
-	edge                                          bool
+	place                                         place
 	durationMs                                    float64
 	traceID                                       string // set when the trace is kept
 }
@@ -152,14 +151,14 @@ func (a *redAggregator) observeRequest(r request) {
 	if r.failed {
 		score += 1e9
 	}
-	req := a.get(seriesKey{metric: metricRequests, feature: r.feature, service: r.service, version: r.version, route: r.route, statusClass: r.statusClass, edge: r.edge})
+	req := a.get(seriesKey{metric: metricRequests, feature: r.feature, service: r.service, version: r.version, route: r.route, statusClass: r.statusClass, place: r.place})
 	req.value++
 	if r.failed {
-		e := a.get(seriesKey{metric: metricErrors, feature: r.feature, service: r.service, version: r.version, route: r.route, edge: r.edge})
+		e := a.get(seriesKey{metric: metricErrors, feature: r.feature, service: r.service, version: r.version, route: r.route, place: r.place})
 		e.value++
 		e.addExemplar(r.traceID, score)
 	}
-	d := a.get(seriesKey{metric: metricDuration, feature: r.feature, service: r.service, version: r.version, route: r.route, edge: r.edge})
+	d := a.get(seriesKey{metric: metricDuration, feature: r.feature, service: r.service, version: r.version, route: r.route, place: r.place})
 	if d.buckets == nil {
 		d.buckets = make([]uint64, len(durationBoundsMs)+1)
 	}
@@ -236,8 +235,11 @@ func (a *redAggregator) flush(now time.Time) []*pb.MetricPoint {
 		if k.metric == metricTracesKept || k.metric == metricTracesDropped {
 			labels["rule"] = k.rule
 		}
-		if k.edge {
-			labels["edge"] = "true"
+		if k.place.edge != "" {
+			labels["edge"] = k.place.edge
+		}
+		if k.place.within != "" {
+			labels["within"] = k.place.within
 		}
 		for name, v := range map[string]string{"signature": k.signature, "type": k.typ, "message": k.message, "frame": k.frame, "kind": k.kind} {
 			if v != "" {
@@ -278,26 +280,6 @@ func (a *redAggregator) flush(now time.Time) []*pb.MetricPoint {
 
 // isEntry reports whether a span is a request into a service: a server or
 // consumer span, or a root span that is not an outgoing call.
-// spanIDs are the ids of the spans the agent holds for one trace.
-func spanIDs(spans []heldSpan) map[string]bool {
-	ids := make(map[string]bool, len(spans))
-	for i := range spans {
-		ids[string(spans[i].span.GetSpanId())] = true
-	}
-	return ids
-}
-
-// isEdge: an entry span whose parent the agent does not hold for this
-// trace (a root, or called from outside what this agent sees). With held
-// nil (a late span, its trace already gone) only a root is an edge.
-func isEdge(span *tracev1.Span, held map[string]bool) bool {
-	parent := span.GetParentSpanId()
-	if len(parent) == 0 {
-		return true
-	}
-	return held != nil && !held[string(parent)]
-}
-
 func isEntry(span *tracev1.Span) bool {
 	switch span.GetKind() {
 	case tracev1.Span_SPAN_KIND_SERVER, tracev1.Span_SPAN_KIND_CONSUMER:
